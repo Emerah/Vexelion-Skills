@@ -18,7 +18,7 @@ Following are a set of steps I take every new project in order, from start to re
 - create an empty learning file `SELF_LEARNING.md` [repo/SELF_LEARNING.md]
 - - install a set of matt's skills pack 27 skills locally to the project `repo/.agents/skills`. and create `repo/.claude/skills` where skills are also symlinked to skills in `.agents/skills`
 - run `setup-matt-pocock-skills` inside a session to setup issue tracker, default triage labels, and domain modeling.
-- run `setup-vexelion-skills` [this step is new and is the main topic of this project]
+- run `setup-vexelion-workspace` [this step is new and is the main topic of this project]
 - finally, publish repo to Github remote.
 
 as you can see how this long process could sometimes put me off and delays my appetite for starting new work.
