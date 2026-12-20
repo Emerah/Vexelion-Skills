@@ -24,6 +24,14 @@ _Avoid_: Learning, note, mistake log
 A rule about how code is written in this project, held in `CODING_STANDARDS.md`; the counterpart of a **Lesson**.
 _Avoid_: Convention, style rule, coding rule
 
+**Milestone**:
+An ordered group of tickets from one spec, plus any fixes from its own review, that together deliver behaviour the user can verify.
+_Avoid_: Phase, sprint, epic
+
+**Claim**:
+An unresolved review comment or a failing check on a pull request, which must be verified before the pull request is merged.
+_Avoid_: Feedback, review finding, nitpick
+
 **Initiation**:
 The whole flow that takes an empty directory to a workspace ready for development work.
 _Avoid_: Bootstrap, setup, scaffolding
