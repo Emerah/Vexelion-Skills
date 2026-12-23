@@ -96,3 +96,26 @@ Use these whenever a session reveals a correction or the documents need attentio
 | `/wizard` | Matt | Generate an interactive Bash guide for steps that need human input. |
 | `/writing-for-agents` | Matt | Write or revise skills and instructions for agents. |
 | `/handoff` | Matt | Capture the context another agent needs to continue the work. |
+
+## Run skill scenarios
+
+Run these on demand from the repo root. Each selected case starts a new project and a paid Claude Code or Codex session. CI skips the scenarios.
+
+```sh
+python3.12 tests/scenarios/run.py                             # all cases in both harnesses
+python3.12 tests/scenarios/run.py to-pr --harness claude      # one skill
+python3.12 tests/scenarios/run.py to-pr/fresh --harness codex # one case
+python3.12 tests/scenarios/run.py to-pr/dirty                # local Git only
+```
+
+Install Git and sign in to each selected CLI with `claude auth login` or `codex login`. The dirty-tree case uses a local bare remote. The fresh and existing PR cases also require GitHub CLI on github.com with classic `repo` and `delete_repo` scopes. Run `gh auth login -h github.com -s repo,delete_repo` or refresh an existing login with `gh auth refresh -h github.com -s repo,delete_repo`. Preflight checks the entire selection before creating any fixtures.
+
+Use a dedicated test account and trusted skills. These scopes can modify and delete other repositories accessible to the account. Each GitHub case sets `origin` and `GH_REPO` to a new private `vexelion-scenario-<uuid>` repository under the signed-in account. The runner checks the repository ID before deletion, including on failure. After a hard kill or network outage, check the printed name and ID for leftovers.
+
+Each run prints the agent's answer and PASS or FAIL for each case. Any failure returns a nonzero exit status. To check the runner offline with stand-ins, run `python3.12 -B -m unittest discover -s tests/scenarios`.
+
+### Add a scenario
+
+1. Write a function in `tests/scenarios/` like the ones in [to_pr.py](tests/scenarios/to_pr.py). The fixture starts on `main` with the selected skills committed. Set up the starting state with `f.path`, `f.git(...)`, `f.commit(message)` and `f.command(...)`. Only GitHub fixtures start with an origin.
+2. Call `f.invoke("optional instructions")`. For an approval case, pass `reply="yes"` or `reply="no"` to send a second turn in the same session. Register separate cases for each answer. Check the returned output and resulting files, refs or GitHub state. Raise an assertion with the expected outcome on failure.
+3. Register `"skill/case": (function, needs_github, ("dependency",))` in [run.py](tests/scenarios/run.py). Use `()` for no dependencies. The runner copies skills from `skills/` or Matt's pack in `.agents/skills/` and links them under `.claude/skills/`. Run the new case in both harnesses.
