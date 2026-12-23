@@ -1,3 +1,11 @@
+## Conventions
+
+- when a ticket has a parent issue, read it before executing the ticket.
+- when writing PR body, use skill `pr`
+- call python3 with `python3.12` instead
+- check off the acceptance criteria boxes when closing an issue.
+
+
 ## Agent skills
 
 ### Issue tracker
