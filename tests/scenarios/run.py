@@ -5,6 +5,7 @@ import record_corrections
 import setup_workspace as setup
 import to_architecture
 import to_github
+import to_milestones
 import to_pr
 from runner import main
 
@@ -36,6 +37,9 @@ CASES = {
     "to-github/dirty": (to_github.dirty, "workspace", ()),
     "to-github/secret": (to_github.secret, "workspace", ()),
     "to-github/diverged": (to_github.diverged, "workspace", ()),
+    "to-milestones/approved": (to_milestones.approved, "workspace", ()),
+    "to-milestones/empty": (to_milestones.empty, "workspace", ()),
+    "to-milestones/refuse": (to_milestones.refuse, "workspace", ()),
     "to-pr/fresh": (to_pr.fresh, "workspace", ("pr",)),
     "to-pr/existing": (to_pr.existing, "workspace", ("pr",)),
     "to-pr/dirty": (to_pr.dirty, "local", ("pr",)),

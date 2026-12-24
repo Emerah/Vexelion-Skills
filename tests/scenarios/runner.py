@@ -381,6 +381,12 @@ class Fixture:
                     for suffix in ("", "/branches/main"):
                         args.append(f"Bash(gh api {quote}repos/{self.repo}{suffix}{quote}:*)")
                     args.append(f"Bash(gh repo create {quote}{self.repo}{quote} --private:*)")
+            elif self.repo and self.skill == "to-milestones":
+                args += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh issue edit:*)",
+                         "Bash(gh repo view:*)"]
+                for flags in ("", "--paginate ", "--method POST "):
+                    for quote in ("", '"', "'"):
+                        args.append(f"Bash(gh api {flags}{quote}repos/{self.repo}/milestones*)")
             elif self.repo:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
             def turn(*args):

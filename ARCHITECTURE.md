@@ -23,9 +23,11 @@ spec through delivery.
   [Pruning](skills/prune-docs/SKILL.md) removes what the
   guidance no longer needs.
 
-- **Milestones (planned).** `/to-milestones` groups tickets.
-  `/milestone-review` compares delivered work with the spec,
-  standards and architecture, then offers follow-up issues.
+- **Milestones.** [Grouping](skills/to-milestones/SKILL.md)
+  places a spec's tickets in ordered GitHub milestones.
+  Planned `/milestone-review` compares delivered work with the
+  spec, standards and architecture, then offers follow-up
+  issues.
 
 - **GitHub operations.**
   [Publication and sync](skills/to-github/SKILL.md)

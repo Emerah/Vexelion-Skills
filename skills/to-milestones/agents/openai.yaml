@@ -1,0 +1,5 @@
+interface:
+  display_name: "To Milestones"
+  short_description: "Group a spec's tickets into ordered Milestones, each with an outcome you can verify."
+policy:
+  allow_implicit_invocation: false

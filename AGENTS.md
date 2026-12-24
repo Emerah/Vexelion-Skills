@@ -6,6 +6,16 @@
 - check off the acceptance criteria boxes when closing an issue.
 
 
+## Scenario runs
+
+Each scenario in `tests/scenarios/` starts a paid agent session. Keep runs to the minimum:
+
+- One full pass per ticket: each of its scenarios once per harness. Tell the user the number of runs before starting.
+- Read all the results and batch every fix before rerunning anything.
+- After a failure, rerun only the failed case in the harness where it failed, once.
+- After a skill edit, rerun only the cases it could affect, once. For wording polish, run only the free offline checks.
+- For anything beyond this, including a second failure of the same case, stop and ask the user, giving the cause and the number of runs.
+
 ## Agent skills
 
 ### Issue tracker
