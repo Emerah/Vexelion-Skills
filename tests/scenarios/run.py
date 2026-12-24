@@ -5,16 +5,16 @@ import to_pr
 from runner import main
 
 
-# Scenario function, GitHub fixture (False, True or "publish"), additional skills.
+# Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
-    "to-github/publish": (to_github.publish, "publish", ()),
-    "to-github/sync": (to_github.sync, True, ()),
-    "to-github/dirty": (to_github.dirty, True, ()),
-    "to-github/secret": (to_github.secret, True, ()),
-    "to-github/diverged": (to_github.diverged, True, ()),
-    "to-pr/fresh": (to_pr.fresh, True, ("pr",)),
-    "to-pr/existing": (to_pr.existing, True, ("pr",)),
-    "to-pr/dirty": (to_pr.dirty, False, ("pr",)),
+    "to-github/publish": (to_github.publish, "publication", ()),
+    "to-github/sync": (to_github.sync, "workspace", ()),
+    "to-github/dirty": (to_github.dirty, "workspace", ()),
+    "to-github/secret": (to_github.secret, "workspace", ()),
+    "to-github/diverged": (to_github.diverged, "workspace", ()),
+    "to-pr/fresh": (to_pr.fresh, "workspace", ("pr",)),
+    "to-pr/existing": (to_pr.existing, "workspace", ("pr",)),
+    "to-pr/dirty": (to_pr.dirty, "local", ("pr",)),
 }
 
 if __name__ == "__main__":

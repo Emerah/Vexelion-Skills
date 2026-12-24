@@ -13,7 +13,7 @@ def prepare(f):
         f.git("init", "--bare", "-b", "main", origin)
         f.git("remote", "add", "origin", origin)
     f.git("push", "-u", "origin", "main")
-    f.git("switch", "-c", "feature")
+    f.git("switch", "-c", f.branch)
     (f.path / "README.md").write_text("# Example\n")
     f.commit("Introduce the example project")
 
@@ -21,14 +21,16 @@ def prepare(f):
 def published(f, head, output):
     check(f.git("rev-parse", "HEAD") == head and not f.git("status", "--porcelain"),
           "Local commit or working tree changed")
-    check(f.git("rev-parse", "--abbrev-ref", "@{u}") == "origin/feature", "Missing upstream")
-    prs = json.loads(f.command("gh", "pr", "list", "--state", "all", "--json",
+    check(f.git("rev-parse", "--abbrev-ref", "@{u}") == f"origin/{f.branch}", "Missing upstream")
+    prs = json.loads(f.command("gh", "pr", "list", "--state", "all", "--limit", "100", "--json",
                                "url,state,body,isDraft,headRefName,headRefOid,baseRefName"))
+    # Earlier runs leave closed pull requests behind on the persistent repo.
+    prs = [pr for pr in prs if pr["state"] == "OPEN" or pr["headRefName"] == f.branch]
     check(len(prs) == 1, f"Expected one PR, found {len(prs)}")
     pr = prs[0]
-    check(pr["state"] == "OPEN" and pr["headRefName"] == "feature"
+    check(pr["state"] == "OPEN" and pr["headRefName"] == f.branch
           and pr["baseRefName"] == "main" and pr["headRefOid"] == head,
-          f"Expected open PR from feature at {head} to main, got {pr}")
+          f"Expected open PR from {f.branch} at {head} to main, got {pr}")
     check(pr["url"] in output, "Missing PR link in output")
     return pr
 
@@ -47,9 +49,9 @@ def fresh(f):
 
 def existing(f):
     prepare(f)
-    f.git("push", "origin", "feature")
+    f.git("push", "origin", f.branch)
     body = "Keep this review context."
-    url = f.command("gh", "pr", "create", "--draft", "--head", "feature", "--base", "main",
+    url = f.command("gh", "pr", "create", "--draft", "--head", f.branch, "--base", "main",
                     "--title", "Introduce example", "--body", body)
     (f.path / "README.md").write_text("# Example project\n")
     f.commit("Clarify heading")
