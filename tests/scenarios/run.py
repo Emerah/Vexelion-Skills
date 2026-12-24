@@ -1,5 +1,6 @@
 import signal
 
+import milestone_review
 import prune_docs
 import record_corrections
 import setup_workspace as setup
@@ -12,6 +13,9 @@ from runner import main
 
 # Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
+    "milestone-review/unfinished": (milestone_review.unfinished, "workspace", ()),
+    "milestone-review/findings": (milestone_review.findings, "workspace", ()),
+    "milestone-review/clean": (milestone_review.clean, "workspace", ()),
     "prune-docs/partial": (prune_docs.partial, "local", ()),
     "prune-docs/refuse": (prune_docs.refuse, "local", ()),
     "prune-docs/lean": (prune_docs.lean, "local", ()),

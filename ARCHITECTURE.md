@@ -25,9 +25,9 @@ spec through delivery.
 
 - **Milestones.** [Grouping](skills/to-milestones/SKILL.md)
   places a spec's tickets in ordered GitHub milestones.
-  Planned `/milestone-review` compares delivered work with the
-  spec, standards and architecture, then offers follow-up
-  issues.
+  [Milestone review](skills/milestone-review/SKILL.md)
+  compares delivered work with the spec, standards and
+  architecture, then offers follow-up issues.
 
 - **GitHub operations.**
   [Publication and sync](skills/to-github/SKILL.md)
@@ -54,7 +54,7 @@ spec through delivery.
   `not yet enforced`
 - `/record-corrections` → Matt's `/domain-modeling` for the
   format of a new glossary. `not yet enforced`
-- Planned `/milestone-review` → Matt's `/code-review` and
+- `/milestone-review` → Matt's `/code-review` and
   `/improve-codebase-architecture` for analysis.
   Architecture edits stay with `/to-architecture`.
   `not yet enforced`

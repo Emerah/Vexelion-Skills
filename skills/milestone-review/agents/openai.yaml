@@ -1,0 +1,5 @@
+interface:
+  display_name: "Milestone Review"
+  short_description: "Review a finished Milestone and turn the findings you pick into tickets."
+policy:
+  allow_implicit_invocation: false

@@ -301,6 +301,7 @@ class Fixture:
         # Unique on a persistent repo, where closed pull requests from earlier runs remain.
         self.branch = f"feature-{uuid.uuid4().hex[:8]}" if repo else "feature"
         self.transcript = ""
+        self.deadline = None
         self.path = root / (repo.split("/")[-1] if publish else "project")
         self.path.mkdir()
         self.harness = harness
@@ -312,6 +313,12 @@ class Fixture:
                         GIT_TERMINAL_PROMPT="0", GH_HOST="github.com", GH_PROMPT_DISABLED="1")
         # Both harnesses need to write upstream configuration and tracking refs.
         self.refs = root / "refs"
+        if skill == "milestone-review":
+            # Its HTML report goes to the temp directory. Five minutes cover the whole case.
+            self.temp = root / "tmp"
+            self.temp.mkdir()
+            self.env["TMPDIR"] = str(self.temp)
+            self.deadline = time.monotonic() + 300
         self.git("init", "-b", "main", "--separate-git-dir", self.refs)
         self.git("config", "user.name", "Scenario")
         self.git("config", "user.email", "scenario@example.invalid")
@@ -336,7 +343,8 @@ class Fixture:
         return run(*args, cwd=self.path, env=self.env, timeout=timeout)
 
     def agent(self, *args):
-        events = run_agent(*args, cwd=self.path, env=self.env)
+        timeout = 600 if self.deadline is None else max(1, self.deadline - time.monotonic())
+        events = run_agent(*args, cwd=self.path, env=self.env, timeout=timeout)
         self.transcript += events
         return [json.loads(line) for line in events.splitlines() if line.startswith("{")]
 
@@ -350,7 +358,8 @@ class Fixture:
     def invoke(self, request="", reply=(), *, plain=False, before_reply=None):
         """Optionally omit the skill command and check each answer before replying.
 
-        A reply can be a function that takes the answer and returns the text to send.
+        A reply can be a function that takes the answer and returns the text to send,
+        or None to end the conversation there.
         """
         replies = (reply,) if isinstance(reply, str) or callable(reply) else tuple(reply)
         if not all(callable(text) or isinstance(text, str) and text.strip() for text in replies):
@@ -370,6 +379,7 @@ class Fixture:
         if self.harness == "claude":
             session = str(uuid.uuid4())
             args = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--add-dir", self.refs,
+                    *(["--add-dir", self.temp] if self.skill == "milestone-review" else []),
                     "--permission-mode", "dontAsk", "--allowedTools",
                     "Read", "Glob", "Grep", "Skill", "Edit", "Write", "Bash(git:*)"]
             if self.repo and self.skill in ("to-github", "setup-vexelion-workspace"):
@@ -387,6 +397,15 @@ class Fixture:
                 for flags in ("", "--paginate ", "--method POST "):
                     for quote in ("", '"', "'"):
                         args.append(f"Bash(gh api {flags}{quote}repos/{self.repo}/milestones*)")
+            elif self.repo and self.skill == "milestone-review":
+                args += ["Bash(gh issue view:*)", "Bash(gh issue list:*)",
+                         "Bash(gh issue create:*)", "Bash(gh pr view:*)", "Bash(gh pr list:*)",
+                         "Bash(gh label list:*)", "Bash(gh label create:*)", "Bash(gh repo view:*)",
+                         "Bash(echo:*)", "Bash(printenv TMPDIR)", "Bash(date:*)"]
+                for flags in ("", "--paginate ", "--method PATCH ", "-X PATCH "):
+                    for quote in ("", '"', "'"):
+                        for path in ("milestones", "issues"):
+                            args.append(f"Bash(gh api {flags}{quote}repos/{self.repo}/{path}*)")
             elif self.repo:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
             def turn(*args):
@@ -394,7 +413,10 @@ class Fixture:
 
             output = turn(*args, "--session-id", session, "--", prompt)
             for text in replies:
-                output = turn(*args, "--resume", session, "--", respond(output, text))
+                text = respond(output, text)
+                if text is None:
+                    return output
+                output = turn(*args, "--resume", session, "--", text)
         else:
             result = self.path.parent / "result"
             args = ["codex", "exec", "--sandbox", "workspace-write", "--add-dir", self.refs]
@@ -405,6 +427,8 @@ class Fixture:
                 session = next(e["thread_id"] for e in events if e["type"] == "thread.started")
             for text in replies:
                 text = respond(result.read_text(), text)
+                if text is None:
+                    return result.read_text().strip()
                 self.agent(*args, "resume", "--json", "-o", result, session, text)
             output = result.read_text().strip()
         print(output)
