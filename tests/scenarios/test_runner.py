@@ -85,7 +85,7 @@ class RunnerTests(unittest.TestCase):
         """Run a publication against a stand-in GitHub. Returns deleted paths."""
         deleted = []
 
-        def github(*args):
+        def github(*args, **kwargs):
             if "user" in args:
                 return "owner"
             path = next(arg for arg in args if arg.startswith("repos/"))
@@ -159,7 +159,7 @@ class RunnerTests(unittest.TestCase):
             labels=dict(nodes=[dict(name="bug", isDefault=True), dict(name="ready for", isDefault=False)]))
         states, calls = [dirty, self.github_state()], []
 
-        def github(*args):
+        def github(*args, **kwargs):
             if "graphql" in args:
                 return states.pop(0)
             calls.append(args[5:])
@@ -174,6 +174,17 @@ class RunnerTests(unittest.TestCase):
                          {"pulls/1", "issues/2", "milestones/3", "releases/4", "git/refs/tags/v0.1.0",
                           "labels/ready%20for", "git/refs/heads/feature-1", "git/refs/heads/main"})
         self.assertIn("sha=base", next(call for call in calls if call[1].endswith("heads/main")))
+
+    def test_reset_retries_a_stalled_connection(self):
+        stalled = subprocess.TimeoutExpired("gh", 20)
+        dirty = self.github_state(issues=dict(nodes=[dict(number=2)]))
+        with patch("runner.run", side_effect=[stalled, dirty, stalled, dirty, "", self.github_state()]) as run, \
+                patch("time.sleep"):
+            runner.reset("owner/test", 7, "base")
+            self.assertEqual(run.call_count, 6)
+        with patch("runner.run", side_effect=stalled), patch("time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "GitHub did not answer"):
+                runner.reset("owner/test", 7, "base")
 
     def test_reset_refuses_an_unexpected_repo(self):
         for change in (dict(databaseId=8), dict(isPrivate=False), dict(nameWithOwner="owner/renamed")):

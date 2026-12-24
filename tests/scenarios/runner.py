@@ -151,8 +151,8 @@ def publication_marker(name):
     return "Publication test " + " ".join(name[i:i + 4] for i in range(0, len(name), 4))
 
 
-def api(*args):
-    return run("gh", "api", "--hostname", "github.com", *args)
+def api(*args, timeout=90):
+    return run("gh", "api", "--hostname", "github.com", *args, timeout=timeout)
 
 
 @contextmanager
@@ -236,7 +236,7 @@ def leftovers(repo, expected_id, baseline):
     """List the API calls that return the repo to its baseline. Empty means clean."""
     owner, name = repo.split("/")
     state = json.loads(api("graphql", "-f", f"query={STATE}", "-f", f"owner={owner}",
-                           "-f", f"name={name}"))["data"]["repository"]
+                           "-f", f"name={name}", timeout=20))["data"]["repository"]
     if (state["nameWithOwner"], state["databaseId"], state["isPrivate"]) != (repo, expected_id, True):
         raise RuntimeError(f"{repo} is not the expected private repository {expected_id}")
     if (state["defaultBranchRef"] or {}).get("name") != "main":
@@ -269,13 +269,22 @@ def leftovers(repo, expected_id, baseline):
 
 def reset(repo, expected_id, baseline):
     print(f"  Resetting {repo}", flush=True)
+    calls = []
     for attempt in range(6):
-        calls = leftovers(repo, expected_id, baseline)
+        # Every step is safe to repeat, so a stalled connection only costs one attempt.
+        try:
+            calls = leftovers(repo, expected_id, baseline)
+        except subprocess.TimeoutExpired:
+            print("  GitHub did not answer, retrying", flush=True)
+            continue
         if not calls:
             return
         for call in calls:
             try:
-                api(*call)
+                api(*call, timeout=20)
+            except subprocess.TimeoutExpired:
+                print("  GitHub did not answer, retrying", flush=True)
+                break
             except RateLimited:
                 raise
             except RuntimeError as error:
@@ -284,7 +293,7 @@ def reset(repo, expected_id, baseline):
                     raise
         time.sleep(2)
     raise RuntimeError(f"{repo} did not return to its baseline. Remaining: "
-                       + ", ".join(call[2] for call in calls))
+                       + (", ".join(call[2] for call in calls) or "unknown, GitHub did not answer"))
 
 
 class Fixture:
