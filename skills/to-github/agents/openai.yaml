@@ -1,0 +1,5 @@
+interface:
+  display_name: "To GitHub"
+  short_description: "Publish to GitHub or sync the current branch. Use only when the user asks to publish or sync the repo, or another skill calls it."
+policy:
+  allow_implicit_invocation: true

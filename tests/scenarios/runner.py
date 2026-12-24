@@ -1,5 +1,6 @@
 """Run paid, on-demand skill scenarios. See README.md."""
 import argparse
+import base64
 from contextlib import contextmanager, nullcontext
 import json
 import os
@@ -64,12 +65,33 @@ def preflight(harnesses, github):
         raise SystemExit("\n".join(problems))
 
 
+def publication_marker(name):
+    return "Publication test " + " ".join(name[i:i + 4] for i in range(0, len(name), 4))
+
+
 @contextmanager
-def private_repo():
+def private_repo(publish=False):
     name = f"vexelion-scenario-{uuid.uuid4().hex}"
 
     def api(*args):
         return run("gh", "api", "--hostname", "github.com", *args)
+
+    if publish:
+        owner = api("user", "--jq", ".login")
+        repo = f"{owner}/{name}"
+        print(f"  Expecting publication to {repo}", flush=True)
+        try:
+            yield repo
+        finally:
+            created = json.loads(api(f"repos/{repo}"))
+            if created["full_name"] != repo or not created["private"]:
+                raise RuntimeError(f"Unexpected publication. Inspect {repo}")
+            # Only remove a repo containing this run's unique marker.
+            marker = api(f"repos/{repo}/contents/scenario.txt", "--jq", ".content")
+            if base64.b64decode(marker).decode() != publication_marker(name):
+                raise RuntimeError(f"Publication marker mismatch. Inspect {repo}")
+            remove_repo(api, repo, created["id"])
+        return
 
     # Defer an interrupt until we know which repository to remove.
     interrupted = []
@@ -90,19 +112,23 @@ def private_repo():
             raise KeyboardInterrupt
         yield repo
     finally:
-        try:
-            path = f"repos/{repo}"
-            if api(path, "--jq", ".id") != str(created["id"]):
-                raise RuntimeError("Repository identity changed")
-            api("--method", "DELETE", path)
-        except Exception as error:
-            raise RuntimeError(f"Cleanup failed. Inspect https://github.com/{repo} "
-                               f"(expected id {created['id']}) before manual removal. {error}") from error
+        remove_repo(api, repo, created["id"])
+
+
+def remove_repo(api, repo, expected_id):
+    try:
+        path = f"repos/{repo}"
+        if api(path, "--jq", ".id") != str(expected_id):
+            raise RuntimeError("Repository identity changed")
+        api("--method", "DELETE", path)
+    except Exception as error:
+        raise RuntimeError(f"Cleanup failed. Inspect https://github.com/{repo} "
+                           f"(expected id {expected_id}) before manual removal. {error}") from error
 
 
 class Fixture:
-    def __init__(self, root, harness, skill, dependencies, repo):
-        self.path = root / "project"
+    def __init__(self, root, harness, skill, dependencies, repo, publish=False):
+        self.path = root / (repo.split("/")[-1] if publish else "project")
         self.path.mkdir()
         self.harness = harness
         self.skill = skill
@@ -119,7 +145,8 @@ class Fixture:
         if repo:
             self.env["GH_REPO"] = repo
             self.git("config", "credential.https://github.com.helper", "!gh auth git-credential")
-            self.git("remote", "add", "origin", f"https://github.com/{repo}.git")
+            if not publish:
+                self.git("remote", "add", "origin", f"https://github.com/{repo}.git")
         for name in (skill, *dependencies):
             source = ROOT / "skills" / name
             if not source.exists():
@@ -150,7 +177,13 @@ class Fixture:
             args = ["claude", "-p", "--add-dir", self.refs,
                     "--permission-mode", "dontAsk", "--allowedTools",
                     "Read", "Glob", "Grep", "Skill", "Edit", "Write", "Bash(git:*)"]
-            if self.repo:
+            if self.repo and self.skill == "to-github":
+                args += ["Bash(gh api user:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
+                for quote in ("", '"', "'"):
+                    for suffix in ("", "/branches/main"):
+                        args.append(f"Bash(gh api {quote}repos/{self.repo}{suffix}{quote}:*)")
+                    args.append(f"Bash(gh repo create {quote}{self.repo}{quote} --private:*)")
+            elif self.repo:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
             output = self.command(*args, "--session-id", session, "--",
                                   f"/{self.skill}{prompt}", timeout=600)
@@ -191,8 +224,9 @@ def main(cases):
             print(f"RUN {label}", flush=True)
             try:
                 with tempfile.TemporaryDirectory(prefix="vexelion-") as directory:
-                    with private_repo() if github else nullcontext() as repo:
-                        scenario(Fixture(Path(directory), harness, key.split("/")[0], dependencies, repo))
+                    publish = github == "publish"
+                    with private_repo(publish) if github else nullcontext() as repo:
+                        scenario(Fixture(Path(directory), harness, key.split("/")[0], dependencies, repo, publish))
                 print(f"PASS {label}", flush=True)
             except Exception as error:
                 failures += 1

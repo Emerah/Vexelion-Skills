@@ -1,4 +1,5 @@
 """Offline checks for the runner itself. No account or model calls."""
+import base64
 import json
 from pathlib import Path
 import tempfile
@@ -39,6 +40,33 @@ class RunnerTests(unittest.TestCase):
                     self.assertIn(repo, repos)
                     raise RuntimeError("scenario failed")
         self.assertEqual(repos, {"owner/existing": 1})
+
+    def test_publish_cleanup_requires_private_repo_and_marker(self):
+        for private, valid in ((True, True), (False, True), (True, False)):
+            deleted = []
+
+            def github(*args):
+                if "user" in args:
+                    return "owner"
+                if "DELETE" in args:
+                    deleted.append(args[-1])
+                elif ".id" in args:
+                    return "42"
+                elif ".content" in args:
+                    marker = runner.publication_marker(args[-3].split("/")[2]) if valid else "unrelated"
+                    return base64.b64encode(marker.encode()).decode()
+                else:
+                    return json.dumps(dict(full_name=args[-1][6:], private=private, id=42))
+
+            with self.subTest(private=private, valid=valid), patch("runner.run", github):
+                if private and valid:
+                    with runner.private_repo(publish=True) as repo:
+                        self.assertFalse(deleted)
+                    self.assertEqual(deleted, [f"repos/{repo}"])
+                else:
+                    with self.assertRaises(RuntimeError), runner.private_repo(publish=True):
+                        pass
+                    self.assertFalse(deleted)
 
     def test_cleanup_refuses_a_replaced_repo(self):
         def github(*args):
