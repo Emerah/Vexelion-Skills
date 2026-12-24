@@ -1,0 +1,5 @@
+interface:
+  display_name: "Set up Vexelion Workspace"
+  short_description: "Publish the workspace, configure Matt's skills and seed project guidance."
+policy:
+  allow_implicit_invocation: false

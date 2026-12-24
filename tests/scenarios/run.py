@@ -1,5 +1,6 @@
 import signal
 
+import setup_workspace as setup
 import to_github
 import to_pr
 from runner import main
@@ -7,6 +8,12 @@ from runner import main
 
 # Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
+    "setup-vexelion-workspace/missing": (setup.missing, "local", ()),
+    "setup-vexelion-workspace/code": (setup.code, "local", ()),
+    "setup-vexelion-workspace/environment": (setup.environment, "local", ()),
+    "setup-vexelion-workspace/layering": (setup.layering, "local", ()),
+    "setup-vexelion-workspace/rerun": (setup.rerun, "workspace", setup.DEPENDENCIES),
+    "setup-vexelion-workspace/publish": (setup.publish, "publication", setup.DEPENDENCIES),
     "to-github/publish": (to_github.publish, "publication", ()),
     "to-github/sync": (to_github.sync, "workspace", ()),
     "to-github/dirty": (to_github.dirty, "workspace", ()),

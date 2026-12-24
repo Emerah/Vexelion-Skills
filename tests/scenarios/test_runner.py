@@ -233,10 +233,12 @@ class RunnerTests(unittest.TestCase):
                     fixture = runner.Fixture(root, harness, "to-pr", ("pr",), None)
                     session = None
                     sent = []
+                    observed = []
 
                     def agent(*args, **kwargs):
                         nonlocal session
                         if session is None:
+                            self.assertEqual(args[-1], "Hello\nWork only in this local repository.")
                             if harness == "claude":
                                 session = args[args.index("--session-id") + 1]
                                 return json.dumps(dict(type="result", result="Apply? (yes/no)"))
@@ -249,7 +251,9 @@ class RunnerTests(unittest.TestCase):
                         return json.dumps(dict(type="result", result=args[-1]))
 
                     with patch("runner.run_agent", agent):
-                        self.assertEqual(fixture.invoke(reply=reply), expected[-1])
+                        output = fixture.invoke("Hello", reply=reply, plain=True, before_reply=observed.append)
+                        self.assertEqual(output, expected[-1])
+                    self.assertEqual(observed, ["Apply? (yes/no)", *expected[:-1]])
                     self.assertEqual(sent, expected)
 
     def test_empty_reply_is_rejected(self):

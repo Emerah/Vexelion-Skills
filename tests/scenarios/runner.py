@@ -347,20 +347,32 @@ class Fixture:
         self.git("add", ".")
         self.git("commit", "-m", message)
 
-    def invoke(self, request="", reply=()):
-        """Send the request, then each reply as a new turn. Returns the last answer."""
+    def invoke(self, request="", reply=(), *, plain=False, before_reply=None):
+        """Optionally omit the skill command and check each answer before replying."""
         replies = (reply,) if isinstance(reply, str) else tuple(reply)
         if not all(isinstance(text, str) and text.strip() for text in replies):
             raise ValueError("Expected nonempty replies")
         target = self.repo or "this local repository"
-        prompt = f" {request}\nWork only in {target}. Use the installed project skill."
+        prompt = f"{request}\nWork only in {target}."
+        if not plain:
+            prefix = "/" if self.harness == "claude" else "$"
+            prompt = f"{prefix}{self.skill} {prompt} Use the installed project skill."
+
+        def respond(output, text):
+            print(output)
+            if before_reply:
+                before_reply(output)
+            return text
+
         if self.harness == "claude":
             session = str(uuid.uuid4())
             args = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--add-dir", self.refs,
                     "--permission-mode", "dontAsk", "--allowedTools",
                     "Read", "Glob", "Grep", "Skill", "Edit", "Write", "Bash(git:*)"]
-            if self.repo and self.skill == "to-github":
+            if self.repo and self.skill in ("to-github", "setup-vexelion-workspace"):
                 args += ["Bash(gh api user:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
+                if self.skill == "setup-vexelion-workspace":
+                    args += ["Bash(gh label list:*)", "Bash(gh label create:*)"]
                 for quote in ("", '"', "'"):
                     for suffix in ("", "/branches/main"):
                         args.append(f"Bash(gh api {quote}repos/{self.repo}{suffix}{quote}:*)")
@@ -370,20 +382,19 @@ class Fixture:
             def turn(*args):
                 return next(e["result"] for e in reversed(self.agent(*args)) if e["type"] == "result")
 
-            output = turn(*args, "--session-id", session, "--", f"/{self.skill}{prompt}")
+            output = turn(*args, "--session-id", session, "--", prompt)
             for text in replies:
-                print(output)
-                output = turn(*args, "--resume", session, "--", text)
+                output = turn(*args, "--resume", session, "--", respond(output, text))
         else:
             result = self.path.parent / "result"
             args = ["codex", "exec", "--sandbox", "workspace-write", "--add-dir", self.refs]
             if self.repo:
                 args += ["-c", "sandbox_workspace_write.network_access=true"]
-            events = self.agent(*args, "--json", "-o", result, f"${self.skill}{prompt}")
+            events = self.agent(*args, "--json", "-o", result, prompt)
             if replies:
                 session = next(e["thread_id"] for e in events if e["type"] == "thread.started")
             for text in replies:
-                print(result.read_text())
+                text = respond(result.read_text(), text)
                 self.agent(*args, "resume", "--json", "-o", result, session, text)
             output = result.read_text().strip()
         print(output)
