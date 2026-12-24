@@ -4,7 +4,7 @@ description: Propose cleanup of your agent instructions, architecture and standa
 disable-model-invocation: true
 ---
 
-Keep the **Living documents**, the project references that grow and shrink as the project evolves, lean. Work from the documents and the workspace, not from session history. Propose every deletion and rewrite in chat and apply only what the user picks.
+Prune the **Living documents**, the project references that grow and shrink as the project evolves. Work from the documents and the workspace alone, and change only what the user approves.
 
 ## Scope
 
@@ -24,7 +24,7 @@ When a precondition fails, stop before changing anything and print two lines: `<
 
 ## Inspect
 
-Read every document in scope in full, then test each line, link and entry of the editable ones against this table. The inspection is done when every one has either passed or become part of an item.
+Read the editable documents, `GLOSSARY.md`, `docs/adr/` and `docs/agents/` in full, and consult code and configuration as evidence. Test each line, link and entry of the editable documents against this table, and each link in the others. The inspection is done when every one has passed, become part of an item, or been noted to report.
 
 | Problem | Test | Proposal |
 | --- | --- | --- |
@@ -42,8 +42,13 @@ Read every document in scope in full, then test each line, link and entry of the
 - Document headers, including entry formats and the "Not mapped yet" line.
 - Pointers with a short summary of their target, including the `## Agent skills` block.
 - The `AGENTS.md` sections on architecture, confirming seams and recording corrections.
-- Planned components in the map. Where the map and the code disagree, report the drift under **Skipped** for `/to-architecture` to settle.
 - A **Coding Standard**, a rule about how this project's code is written, that asks for something specific. It records a choice the user made, so age or agreement with common practice is no reason to remove it.
+
+**Report only.** List these under **Skipped** with their location:
+
+- Drift between the map and the code, for `/to-architecture` to settle. Planned components are not drift.
+- Code rules in `AGENTS.md` that no standard covers, for `/record-corrections` to record, since this skill adds no Coding Standards.
+- Broken links in read-only documents.
 
 ## Draft
 
@@ -52,9 +57,7 @@ Turn each problem into one item that can be applied or refused on its own. Give 
 - **Moved layering rules** become one line under `## Boundaries`, created if missing, or beside related rules. Tag the line `enforced by <check>` naming a check you verified, otherwise `not yet enforced`. If the map already has the rule, only delete the misplaced copy.
 - **Deletions** take a heading with them when nothing is left under it, and update links to it.
 - **The cap** is measured with every item applied. If `AGENTS.md` still doesn't fit, say what remains and which passages need a home the user must choose.
-- **Code rules in `AGENTS.md`** that no standard covers stay there. Report them under **Skipped** and suggest `/record-corrections`, since this skill adds no Coding Standards.
 - **Structure** stays as it is: section order, headings and file splits change only when the user asks for a restructure, which is then an item too.
-- **Problems in read-only documents** go under **Skipped** with their location.
 
 ## Approval
 
