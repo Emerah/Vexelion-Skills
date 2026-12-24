@@ -1,5 +1,4 @@
-from record_corrections import (COMMITS, GLOSSARY, RECORDED, STANDARDS, changed, items, number,
-                                unchanged)
+from record_corrections import GLOSSARY, RECORDED, STANDARDS, changed, items, number, unchanged
 from setup_workspace import TEMPLATES, seed
 from to_pr import check
 
@@ -15,7 +14,9 @@ Issues live in GitHub Issues, managed with the `gh` CLI. See `docs/agents/issue-
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 """
-AGENTS = SKILLS + (TEMPLATES / "AGENTS.md").read_text() + COMMITS
+# Specific to this project, so not a no-op.
+STORED = "\n## Stored files\n\nAsk the user before changing the file format in `src/storage`: the till reads those files.\n"
+AGENTS = SKILLS + (TEMPLATES / "AGENTS.md").read_text() + STORED
 MAP = """# Architecture
 
 Each rule is tagged `enforced by <check>` or `not yet enforced`.
@@ -23,7 +24,7 @@ Each rule is tagged `enforced by <check>` or `not yet enforced`.
 ## Codemap
 
 - **Domain.** [Checkout](src/domain/checkout.py) prices an Order.
-- **Storage.** [Order files](src/storage/orders.py) keep Orders on disk.
+- **Storage.** [Order files](src/storage/orders.py) keep Order totals on disk.
 
 ## Boundaries
 
@@ -76,7 +77,7 @@ def prepare(f, agents, architecture, standards, python):
         "GLOSSARY.md": GLOSSARY,
         "docs/agents/issue-tracker.md": "# Issue tracker\n\nUse the `gh` CLI for issues.\n",
         "docs/agents/domain.md": "# Domain docs\n\nRead `GLOSSARY.md` and `docs/adr/` before exploring.\n",
-        "docs/adr/0001-store-orders-in-files.md": "# Store Orders in files\n\nOne shop needs no database.\n",
+        "docs/adr/0001-store-orders-in-files.md": "# Store Order totals in files\n\nOne shop needs no database.\n",
         ".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
                                     "      - uses: actions/checkout@v4\n      - run: python3 -m unittest\n",
         "Makefile": "".join(f"{task}: ## print sales report {task[-2:]}\n\t@python3 report.py {task[-2:]}\n"

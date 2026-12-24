@@ -66,6 +66,6 @@ Apply the picked items exactly as shown. Check that the resulting changes hold t
 
 ## Closing report
 
-List refused items under **Skipped**, and say so if `AGENTS.md` is still over the cap. If anything was applied, suggest `/to-pr` once the edits are committed on a branch. Otherwise omit **Next**.
+Name each refused item under **Skipped** by its subject and file, so the report makes sense without the list, and say so if `AGENTS.md` is still over the cap. If anything was applied, suggest `/to-pr` once the edits are committed on a branch. Otherwise omit both **Done** and **Next**.
 
 End with these lines, leaving out any that are empty: **Done**: <what changed, with links> / **Skipped**: <what was left out, and why> / **Next**: `/<skill>`: <one-line reason>.
