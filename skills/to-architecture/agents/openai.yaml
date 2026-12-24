@@ -1,0 +1,5 @@
+interface:
+  display_name: "To Architecture"
+  short_description: "Map an accepted spec or existing code in ARCHITECTURE.md."
+policy:
+  allow_implicit_invocation: false

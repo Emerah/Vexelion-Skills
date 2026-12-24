@@ -1,6 +1,7 @@
 import signal
 
 import setup_workspace as setup
+import to_architecture
 import to_github
 import to_pr
 from runner import main
@@ -17,6 +18,10 @@ CASES = {
     "setup-vexelion-workspace/merge": (setup.merge, "workspace", setup.DEPENDENCIES),
     "setup-vexelion-workspace/refuse": (setup.refuse, "workspace", setup.DEPENDENCIES),
     "setup-vexelion-workspace/keep-both": (setup.keep_both, "workspace", setup.DEPENDENCIES),
+    "to-architecture/seeded": (to_architecture.seeded, "local", ()),
+    "to-architecture/existing": (to_architecture.existing, "local", ()),
+    "to-architecture/code": (to_architecture.code, "local", ()),
+    "to-architecture/refuse": (to_architecture.refuse, "local", ()),
     "to-github/publish": (to_github.publish, "publication", ()),
     "to-github/sync": (to_github.sync, "workspace", ()),
     "to-github/dirty": (to_github.dirty, "workspace", ()),

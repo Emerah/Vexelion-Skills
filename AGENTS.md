@@ -19,3 +19,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Architecture
+
+Read `ARCHITECTURE.md` before adding a module or a dependency between modules: it maps the domains, layers and permitted dependencies.

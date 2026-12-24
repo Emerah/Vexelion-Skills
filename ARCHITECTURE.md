@@ -1,0 +1,63 @@
+# Architecture
+
+## Bird's-eye view
+
+Vexelion prepares a Git workspace and installs two skill packs.
+Claude Code and Codex run the same project workflows.
+The [workflow guide](README.md) shows how users move from a
+spec through delivery.
+
+## Codemap
+
+- **Initiation.** [The installer](initialize-workspace.sh)
+  checks tools, scaffolds files and installs skills.
+  [Workspace setup](skills/setup-vexelion-workspace/SKILL.md)
+  coordinates publication, configuration and
+  [document seeds](skills/setup-vexelion-workspace/templates/).
+
+- **Living documents.**
+  [Architecture mapping](skills/to-architecture/SKILL.md)
+  turns a spec or code into this map.
+  Planned `/record-corrections` captures feedback and
+  `/prune-docs` maintains the guidance.
+
+- **Milestones (planned).** `/to-milestones` groups tickets.
+  `/milestone-review` compares delivered work with the spec,
+  standards and architecture, then offers follow-up issues.
+
+- **GitHub operations.**
+  [Publication and sync](skills/to-github/SKILL.md)
+  transfer commits.
+  [Pull requests](skills/to-pr/SKILL.md) publish a branch
+  for review. Planned `/merge-pr` handles review and merge,
+  and `/to-github-release` publishes a tagged release.
+
+## Invariants
+
+- Only `/to-github` allows implicit invocation.
+  `enforced by tests/test_pack.py`
+- Each skill ships the same description for both harnesses.
+  `enforced by tests/test_pack.py`
+- Reinstallation preserves edited skills.
+  `enforced by tests/test_initialize_workspace.py`
+
+## Boundaries
+
+- Workspace setup → `/to-github` for publication and sync,
+  and Matt's `/setup-matt-pocock-skills` for configuration.
+  `not yet enforced`
+- `/to-pr` → Matt's `/pr` for new PR bodies.
+  `not yet enforced`
+- Planned `/milestone-review` → Matt's `/code-review` and
+  `/improve-codebase-architecture` for analysis.
+  Architecture edits stay with `/to-architecture`.
+  `not yet enforced`
+
+## Cross-cutting concerns
+
+- Each skill carries the approval, stop and reporting text
+  from [the pack spec](https://github.com/Emerah/Vexelion-Skills/issues/17).
+  `enforced by tests/test_pack.py`
+- Scenario cases use the [runner](tests/scenarios/runner.py)
+  for fixture isolation and harness invocation.
+  `not yet enforced`
