@@ -167,9 +167,11 @@ class Fixture:
         self.git("add", ".")
         self.git("commit", "-m", message)
 
-    def invoke(self, request="", reply=None):
-        if reply not in (None, "yes", "no"):
-            raise ValueError("Expected yes or no")
+    def invoke(self, request="", reply=()):
+        """Send the request, then each reply as a new turn. Returns the last answer."""
+        replies = (reply,) if isinstance(reply, str) else tuple(reply)
+        if not all(isinstance(text, str) and text.strip() for text in replies):
+            raise ValueError("Expected nonempty replies")
         target = self.repo or "this local repository"
         prompt = f" {request}\nWork only in {target}. Use the installed project skill."
         if self.harness == "claude":
@@ -187,20 +189,21 @@ class Fixture:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
             output = self.command(*args, "--session-id", session, "--",
                                   f"/{self.skill}{prompt}", timeout=600)
-            if reply:
+            for text in replies:
                 print(output)
-                output = self.command(*args, "--resume", session, "--", reply, timeout=600)
+                output = self.command(*args, "--resume", session, "--", text, timeout=600)
         else:
             result = self.path.parent / "result"
             args = ["codex", "exec", "--sandbox", "workspace-write", "--add-dir", self.refs]
             if self.repo:
                 args += ["-c", "sandbox_workspace_write.network_access=true"]
             events = self.command(*args, "--json", "-o", result, f"${self.skill}{prompt}", timeout=600)
-            if reply:
-                print(result.read_text())
+            if replies:
                 session = next(e["thread_id"] for e in map(json.loads, events.splitlines())
                                if e["type"] == "thread.started")
-                self.command(*args, "resume", "-o", result, session, reply, timeout=600)
+            for text in replies:
+                print(result.read_text())
+                self.command(*args, "resume", "-o", result, session, text, timeout=600)
             output = result.read_text().strip()
         print(output)
         return output
