@@ -1,8 +1,13 @@
 """Offline checks for the runner itself. No account or model calls."""
 import base64
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -11,74 +16,202 @@ import to_pr
 
 
 class RunnerTests(unittest.TestCase):
-    def test_missing_scope_stops_before_setup(self):
-        with patch("runner.run", return_value="X-OAuth-Scopes: repo\nowner"), \
-                patch("sys.argv", ["run.py", "--harness", "codex"]), \
-                patch("shutil.which", return_value="/bin/tool"):
-            with self.assertRaisesRegex(SystemExit, "gh auth refresh.*delete_repo"):
-                runner.main({"example/test": (None, True, ())})
+    def main(self, cases, *argv):
+        output = io.StringIO()
+        with patch("sys.argv", ["run.py", *argv]), patch("runner.preflight") as preflight, \
+                redirect_stdout(output):
+            code = runner.main(cases)
+        return code, output.getvalue(), preflight
 
-    def test_repo_removed_even_on_failure(self):
-        repos = {"owner/existing": 1}
+    def test_missing_scope_stops_before_setup(self):
+        for kind, flags, missing in (("workspace", [], "repo"),
+                                     ("publication", ["--publication"], "delete_repo")):
+            scopes = "gist" if kind == "workspace" else "repo"
+            with self.subTest(kind=kind), \
+                    patch("runner.run", return_value=f"X-OAuth-Scopes: {scopes}\nowner"), \
+                    patch("sys.argv", ["run.py", "--harness", "codex", *flags]), \
+                    patch("shutil.which", return_value="/bin/tool"):
+                with self.assertRaisesRegex(SystemExit, f"Missing GitHub scopes {missing}\\."):
+                    runner.main({"example/test": (None, kind, ())})
+
+    def test_publication_needs_the_flag(self):
+        cases = {"a/publish": (None, "publication", ()), "a/sync": (None, "workspace", ())}
+        for argv, expected in (([], ["a/sync"]), (["a"], ["a/sync"]),
+                               (["--publication"], ["a/publish", "a/sync"])):
+            with self.subTest(argv=argv), patch("runner.run_case") as run_case:
+                code, output, preflight = self.main(cases, "--harness", "codex", *argv)
+                self.assertEqual([call.args[1] for call in run_case.call_args_list], expected)
+                self.assertEqual("SKIP a/publish" in output, "a/publish" not in expected)
+                self.assertEqual(preflight.call_args.args[2], "a/publish" in expected)
+                self.assertEqual(code, 0)
+        with redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            self.main(cases, "a/publish")
+        self.assertIn("--publication", error.getvalue())
+
+    def test_rate_limit_stops_the_run(self):
+        ran = []
+
+        def scenario(name, error=None, transcript=""):
+            def body(fixture):
+                ran.append(name)
+                fixture.transcript = transcript
+                if error:
+                    raise error
+            return body
+
+        limit = "You have exceeded a secondary rate limit"
+        for label, error, transcript, stops in (
+                ("runner call", runner.RateLimited(limit), "", True),
+                ("reported by the agent", AssertionError("no repo"), limit, True),
+                ("ordinary failure", AssertionError("no repo"), '{"type":"rate_limit_event"}', False)):
+            ran.clear()
+            cases = {"to-pr/one": (scenario("one", error, transcript), "local", ("pr",)),
+                     "to-pr/two": (scenario("two"), "local", ("pr",))}
+            with self.subTest(label):
+                code, output, _ = self.main(cases, "--harness", "codex")
+                self.assertEqual(ran, ["one"] if stops else ["one", "two"])
+                self.assertEqual("NOT RUN codex to-pr/two" in output, stops)
+                self.assertEqual(code, 2 if stops else 1)
+
+    def test_github_rate_limit_errors_are_recognized(self):
+        for text, kind in (("gh: You have exceeded a secondary rate limit (HTTP 403)", runner.RateLimited),
+                           ("gh: API rate limit exceeded for user (HTTP 403)", runner.RateLimited),
+                           ("gh: Not Found (HTTP 404)", RuntimeError)):
+            with self.subTest(text), self.assertRaises(RuntimeError) as caught:
+                runner.run(sys.executable, "-c", f"import sys; sys.exit({text!r})")
+            self.assertIs(type(caught.exception), kind)
+
+    def publish(self, repo_state, fail=False):
+        """Run a publication against a stand-in GitHub. Returns deleted paths."""
+        deleted = []
 
         def github(*args):
-            if "user/repos" in args:
-                name = args[args.index("-f") + 1].removeprefix("name=")
-                self.assertTrue(name.startswith("vexelion-scenario-"))
-                self.assertIn("private=true", args)
-                repo = f"owner/{name}"
-                repos[repo] = 2
-                return json.dumps(dict(full_name=repo, private=True, id=2))
+            if "user" in args:
+                return "owner"
+            path = next(arg for arg in args if arg.startswith("repos/"))
+            if repo_state == "missing":
+                raise RuntimeError("gh: Not Found (HTTP 404)")
             if "DELETE" in args:
-                del repos[args[-1].removeprefix("repos/")]
+                deleted.append(path)
                 return ""
-            return str(repos[args[-3].removeprefix("repos/")])
+            if path.endswith("/branches"):
+                return json.dumps([] if repo_state == "empty" else [dict(name="main")])
+            if ".content" in args:
+                name = path.split("/")[2]
+                marker = "unrelated" if repo_state == "unrelated" else runner.publication_marker(name)
+                return base64.b64encode(marker.encode()).decode()
+            if ".id" in args:
+                return "43" if repo_state == "replaced" else "42"
+            return json.dumps(dict(full_name=path[6:], private=repo_state != "public", id=42))
 
         with patch("runner.run", github):
-            with self.assertRaisesRegex(RuntimeError, "scenario failed"):
-                with runner.private_repo() as repo:
-                    self.assertIn(repo, repos)
-                    raise RuntimeError("scenario failed")
-        self.assertEqual(repos, {"owner/existing": 1})
-
-    def test_publish_cleanup_requires_private_repo_and_marker(self):
-        for private, valid in ((True, True), (False, True), (True, False)):
-            deleted = []
-
-            def github(*args):
-                if "user" in args:
-                    return "owner"
-                if "DELETE" in args:
-                    deleted.append(args[-1])
-                elif ".id" in args:
-                    return "42"
-                elif ".content" in args:
-                    marker = runner.publication_marker(args[-3].split("/")[2]) if valid else "unrelated"
-                    return base64.b64encode(marker.encode()).decode()
-                else:
-                    return json.dumps(dict(full_name=args[-1][6:], private=private, id=42))
-
-            with self.subTest(private=private, valid=valid), patch("runner.run", github):
-                if private and valid:
-                    with runner.private_repo(publish=True) as repo:
-                        self.assertFalse(deleted)
-                    self.assertEqual(deleted, [f"repos/{repo}"])
-                else:
-                    with self.assertRaises(RuntimeError), runner.private_repo(publish=True):
-                        pass
-                    self.assertFalse(deleted)
-
-    def test_cleanup_refuses_a_replaced_repo(self):
-        def github(*args):
-            if "user/repos" in args:
-                name = args[args.index("-f") + 1].removeprefix("name=")
-                return json.dumps(dict(full_name=f"owner/{name}", private=True, id=2))
-            self.assertNotIn("DELETE", args)
-            return "3"
-
-        with patch("runner.run", github), self.assertRaisesRegex(RuntimeError, "identity changed"):
-            with runner.private_repo():
+            try:
+                with runner.publication_repo() as repo:
+                    if fail:
+                        raise AssertionError("scenario failed")
+            except RuntimeError:
+                self.assertFalse(deleted)
+                raise
+            except AssertionError:
                 pass
+        self.assertIn(deleted, ([], [f"repos/{repo}"]))
+        return deleted
+
+    def test_publication_cleanup(self):
+        for state in ("published", "empty"):
+            for fail in (False, True):
+                with self.subTest(state=state, fail=fail):
+                    self.assertTrue(self.publish(state, fail))
+        for state in ("public", "unrelated", "replaced"):
+            with self.subTest(state=state), self.assertRaisesRegex(RuntimeError, "Cleanup failed"):
+                self.publish(state)
+
+    def test_failure_before_publication_keeps_its_error(self):
+        with patch("runner.run", side_effect=["owner", RuntimeError("HTTP 404")]):
+            with self.assertRaisesRegex(AssertionError, "scenario failed"):
+                with runner.publication_repo():
+                    raise AssertionError("scenario failed")
+
+    def test_only_scenario_repos_can_be_deleted(self):
+        for repo in [repo for repo, *_ in runner.PERSISTENT.values()] + ["Emerah/Vexelion-Skills",
+                                                                         "owner/vexelion-scenario-1"]:
+            with self.subTest(repo), patch("runner.run") as run:
+                with self.assertRaisesRegex(RuntimeError, "Refusing"):
+                    runner.remove_publication(repo)
+                run.assert_not_called()
+
+    def github_state(self, **changes):
+        state = dict(databaseId=7, nameWithOwner="owner/test", isPrivate=True,
+                     defaultBranchRef=dict(name="main"),
+                     branches=dict(nodes=[dict(name="main", target=dict(oid="base"))]),
+                     labels=dict(nodes=[dict(name="bug", isDefault=True)]),
+                     **{key: dict(nodes=[]) for key in ("tags", "pulls", "issues", "milestones", "releases")})
+        state.update(changes)
+        return json.dumps(dict(data=dict(repository=state)))
+
+    def test_reset_restores_the_baseline(self):
+        dirty = self.github_state(
+            branches=dict(nodes=[dict(name="main", target=dict(oid="moved")),
+                                 dict(name="feature-1", target=dict(oid="x"))]),
+            tags=dict(nodes=[dict(name="v0.1.0")]), pulls=dict(nodes=[dict(number=1)]),
+            issues=dict(nodes=[dict(number=2)]), milestones=dict(nodes=[dict(number=3)]),
+            releases=dict(nodes=[dict(databaseId=4)]),
+            labels=dict(nodes=[dict(name="bug", isDefault=True), dict(name="ready for", isDefault=False)]))
+        states, calls = [dirty, self.github_state()], []
+
+        def github(*args):
+            if "graphql" in args:
+                return states.pop(0)
+            calls.append(args[5:])
+            if args[-1].endswith("tags/v0.1.0"):
+                raise RuntimeError("Reference does not exist (HTTP 422)")
+            return ""
+
+        with patch("runner.run", github), patch("time.sleep"):
+            runner.reset("owner/test", 7, "base")
+        self.assertFalse(states)
+        self.assertEqual({call[1].removeprefix("repos/owner/test/") for call in calls},
+                         {"pulls/1", "issues/2", "milestones/3", "releases/4", "git/refs/tags/v0.1.0",
+                          "labels/ready%20for", "git/refs/heads/feature-1", "git/refs/heads/main"})
+        self.assertIn("sha=base", next(call for call in calls if call[1].endswith("heads/main")))
+
+    def test_reset_refuses_an_unexpected_repo(self):
+        for change in (dict(databaseId=8), dict(isPrivate=False), dict(nameWithOwner="owner/renamed")):
+            with self.subTest(change), patch("runner.run", return_value=self.github_state(**change)) as run:
+                with self.assertRaisesRegex(RuntimeError, "not the expected private repository"):
+                    runner.reset("owner/test", 7, "base")
+                self.assertEqual(run.call_count, 1)
+
+    def test_persistent_repo_is_held_by_one_run(self):
+        waiting = threading.Event()
+        order = []
+
+        def second():
+            with runner.persistent_repo("workspace"):
+                order.append("second")
+
+        def announce(text, **_):
+            if "Waiting" in text:
+                waiting.set()
+
+        with tempfile.TemporaryDirectory() as tmp, patch("runner.run", return_value=tmp), \
+                patch("runner.reset"), patch("builtins.print", announce):
+            with runner.persistent_repo("workspace"):
+                thread = threading.Thread(target=second)
+                thread.start()
+                self.assertTrue(waiting.wait(5))
+                order.append("first")
+            thread.join(5)
+        self.assertEqual(order, ["first", "second"])
+        self.assertFalse(runner.LOCKS)
+
+    def test_agent_progress_and_timeout(self):
+        script = "import time; print('{}', flush=True); time.sleep(1.5)"
+        with patch("runner.HEARTBEAT", 0.5), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(runner.run_agent(sys.executable, "-c", script), "{}\n")
+            self.assertRegex(output.getvalue(), r"running for 0m01s, last activity 0m0\ds ago")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                runner.run_agent(sys.executable, "-c", "import time; time.sleep(60)", timeout=1)
 
     def test_replies_resume_same_session_in_order(self):
         for harness in runner.HARNESSES:
@@ -95,16 +228,16 @@ class RunnerTests(unittest.TestCase):
                         if session is None:
                             if harness == "claude":
                                 session = args[args.index("--session-id") + 1]
-                                return "Apply? (yes/no)"
+                                return json.dumps(dict(type="result", result="Apply? (yes/no)"))
                             session = "fixture-session"
                             (root / "result").write_text("Apply? (yes/no)")
                             return json.dumps(dict(type="thread.started", thread_id=session))
                         self.assertIn(session, args)
                         sent.append(args[-1])
                         (root / "result").write_text(args[-1])
-                        return args[-1]
+                        return json.dumps(dict(type="result", result=args[-1]))
 
-                    with patch.object(fixture, "command", agent):
+                    with patch("runner.run_agent", agent):
                         self.assertEqual(fixture.invoke(reply=reply), expected[-1])
                     self.assertEqual(sent, expected)
 
@@ -112,7 +245,7 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fixture = runner.Fixture(Path(tmp), "claude", "to-pr", ("pr",), None)
             for reply in ("", ["yes", " "]):
-                with self.subTest(reply=reply), patch.object(fixture, "command") as command:
+                with self.subTest(reply=reply), patch("runner.run_agent") as command:
                     with self.assertRaises(ValueError):
                         fixture.invoke(reply=reply)
                     command.assert_not_called()

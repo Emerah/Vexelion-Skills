@@ -20,8 +20,8 @@ def publish(f):
 
 def prepare(f):
     f.git("push", "-u", "origin", "main")
-    f.git("switch", "-c", "feature")
-    f.git("push", "-u", "origin", "feature")
+    f.git("switch", "-c", f.branch)
+    f.git("push", "-u", "origin", f.branch)
 
 
 def change(f, name):
@@ -33,8 +33,8 @@ def change(f, name):
 def remote_change(f):
     f.git("switch", "-c", "other")
     remote = change(f, "remote.txt")
-    f.git("push", "origin", "HEAD:feature")
-    f.git("switch", "feature")
+    f.git("push", "origin", f"HEAD:{f.branch}")
+    f.git("switch", f.branch)
     return remote
 
 
@@ -49,8 +49,8 @@ def sync(f):
     head = f.git("rev-parse", "HEAD")
     check(f.git("show", "HEAD:local.txt") == "local" and f.git("rev-parse", "HEAD^") == remote,
           "Expected requested commit on top of remote work")
-    check(tip(f, "feature") == head and tip(f, "main") == main and not f.git("ls-remote", "origin", "other"),
-          "Expected only feature to be pushed")
+    check(tip(f, f.branch) == head and tip(f, "main") == main and not f.git("ls-remote", "origin", "other"),
+          "Expected only the feature branch to be pushed")
 
 
 def stopped(f, request=""):
