@@ -1,0 +1,5 @@
+interface:
+  display_name: "Prune Docs"
+  short_description: "Propose cleanup of your agent instructions, architecture and standards, and apply what you approve."
+policy:
+  allow_implicit_invocation: false

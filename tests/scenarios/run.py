@@ -1,5 +1,6 @@
 import signal
 
+import prune_docs
 import record_corrections
 import setup_workspace as setup
 import to_architecture
@@ -10,6 +11,9 @@ from runner import main
 
 # Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
+    "prune-docs/partial": (prune_docs.partial, "local", ()),
+    "prune-docs/refuse": (prune_docs.refuse, "local", ()),
+    "prune-docs/lean": (prune_docs.lean, "local", ()),
     "record-corrections/mixed": (record_corrections.mixed, "local", ()),
     "record-corrections/stated": (record_corrections.stated, "local", ()),
     "record-corrections/nothing": (record_corrections.nothing, "local", ()),

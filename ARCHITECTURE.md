@@ -20,7 +20,8 @@ spec through delivery.
   turns a spec or code into this map.
   [Correction capture](skills/record-corrections/SKILL.md)
   records approved feedback.
-  Planned `/prune-docs` maintains the guidance.
+  [Pruning](skills/prune-docs/SKILL.md) removes what the
+  guidance no longer needs.
 
 - **Milestones (planned).** `/to-milestones` groups tickets.
   `/milestone-review` compares delivered work with the spec,
