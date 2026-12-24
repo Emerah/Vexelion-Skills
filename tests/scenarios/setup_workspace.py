@@ -145,3 +145,114 @@ def rerun(f):
     output = f.invoke()
     check("/to-architecture" in output and not f.git("status", "--porcelain")
           and head == tip(f, "main") == f.git("rev-parse", "HEAD"), "Rerun did not finish cleanly")
+
+
+def merge(f):
+    existing(f, merge_files=True)
+
+
+def refuse(f):
+    existing(f, merge_files=None, approve=False)
+
+
+def keep_both(f):
+    existing(f, merge_files=False)
+
+
+def preview_contains(output, template):
+    """Allow a final 'and' in comma-separated lists. Disk checks stay exact."""
+    def normalize(text):
+        return re.sub(r"(\w+, \w+),? and (?=\w)", r"\1, ", text)
+
+    return normalize(template.strip()) in normalize(output)
+
+
+def existing(f, merge_files, approve=True):
+    initialize(f)
+    (f.path / "main.py").write_text("def greet(name):\n    return f'Hello {name}'\n")
+    agents = f.path / "AGENTS.md"
+    claude = f.path / "CLAUDE.md"
+    original = "## Architecture\n\nUse the project atlas.\n"
+    other = "## Confirming seams\n\nReview interfaces in pairs.\n"
+    agents.write_text(original)
+    separate = merge_files is not None
+    if separate:
+        claude.unlink()
+        claude.write_text(other)
+    headers = {t.name: t.read_bytes() for t in TEMPLATES.glob("*.md") if t.name != "AGENTS.md"}
+    notes = {name: f"## Project notes\n\nKeep {name} history.\n".encode() for name in headers}
+    for name, note in notes.items():
+        (f.path / name).write_bytes(note)
+    f.commit("Existing application and guidance")
+    f.git("push", "-u", "origin", "main")
+    base = tip(f, "main")
+    targets = {agents: [original, other] if merge_files else [original]}
+    if merge_files is False:
+        targets[claude] = [other]
+    sections = re.split(r"(?=^## )", (TEMPLATES / "AGENTS.md").read_text(), flags=re.M)[1:]
+    stages = iter((["merge"] if separate else []) + ["draft", "seeds"])
+    configured = {}
+
+    def check_pair():
+        if merge_files is False:
+            check(not agents.is_symlink() and not claude.is_symlink(), "Expected two real files")
+        else:
+            check(claude.is_symlink() and str(claude.readlink()) == "AGENTS.md", "Incorrect link")
+
+    def preview(output):
+        stage = next(stages)
+        check(tip(f, "main") == base, "Pushed before seed decision")
+        for name, note in notes.items():
+            check((f.path / name).read_bytes() == note, f"Changed {name} before approval")
+        if stage == "merge":
+            check(not claude.is_symlink() and agents.read_text() == original
+                  and claude.read_text() == other, "Merged before approval")
+            for token in (original.strip(), other.strip(), "AGENTS.md", "CLAUDE.md", "yes/no"):
+                check(token in output, f"Missing {token} in merge offer")
+            return
+        check_pair()
+        for path, originals in targets.items():
+            content = path.read_text()
+            check(all(text in content for text in originals) and path.name in output,
+                  f"Missing original or preview for {path.name}")
+            if stage == "draft":
+                check("## Agent skills" not in content, "Matt's block written early")
+            else:
+                check(content.count("## Agent skills") == 1, "Expected approved block")
+                configured[path] = content
+                for section in sections:
+                    title = section.splitlines()[0]
+                    if not any(text.startswith(title) for text in originals):
+                        check(title not in content and preview_contains(output, section),
+                              f"Early write or missing preview for {title}")
+        if stage == "draft":
+            check("## Agent skills" in output and "yes/no" in output, "Missing draft")
+        else:
+            for name, header in headers.items():
+                check(name in output and preview_contains(output, header.decode()),
+                      f"Missing or changed {name} preview")
+
+    replies = (["yes" if merge_files else "no"] if separate else []) + ["yes", "all" if approve else "none"]
+    output = f.invoke(reply=replies, before_reply=preview)
+    advice = output.lower().rsplit("next", 1)[-1]
+    check("/to-architecture" in advice and not re.search(r"\bspec\b", advice)
+          and re.search(r"\b(now|existing|current|codebase)\b", advice), "Missing immediate next step")
+    check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
+          "Approved setup not synced")
+    check_pair()
+    for path, before in configured.items():
+        content = path.read_text()
+        for text in (original, other):
+            check(content.count(text) == int(text in targets[path]), f"Changed original in {path}")
+        if not approve:
+            check(content == before, "Applied declined sections")
+            continue
+        check(content.count("## Agent skills") == 1, "Lost or duplicated Matt's block")
+        for section in sections:
+            title = section.splitlines()[0]
+            check(content.count(title) == 1, f"Incorrect {title} count in {path}")
+            if title not in before:
+                check(section.strip() in content, f"Incorrect {title} in {path}")
+    for name, note in notes.items():
+        expected = headers[name] + b"\n" + note if approve else note
+        check((f.path / name).read_bytes() == expected, f"Unexpected {name}")

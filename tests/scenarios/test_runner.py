@@ -12,10 +12,18 @@ import unittest
 from unittest.mock import patch
 
 import runner
+import setup_workspace
 import to_pr
 
 
 class RunnerTests(unittest.TestCase):
+    def test_preview_accepts_list_punctuation_but_requires_complete_guidance(self):
+        header = (setup_workspace.TEMPLATES / "SELF_LEARNING.md").read_text()
+        preview = header.replace("process, sandboxing", "process and sandboxing")
+        self.assertTrue(setup_workspace.preview_contains(preview, header))
+        for missing in ("sandboxing", "don't", "**Correct approach**"):
+            self.assertFalse(setup_workspace.preview_contains(preview.replace(missing, ""), header))
+
     def main(self, cases, *argv):
         output = io.StringIO()
         with patch("sys.argv", ["run.py", *argv]), patch("runner.preflight") as preflight, \

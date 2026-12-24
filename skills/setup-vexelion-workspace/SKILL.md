@@ -16,9 +16,13 @@ Require a Git workspace and a root `skills-lock.json` with entries for `setup-ma
 
 `Fix: curl -fsSL https://raw.githubusercontent.com/Emerah/Vexelion-Skills/main/initialize-workspace.sh | bash`
 
-Identify user content per file. On interrupted runs, compare existing sections with this skill's templates. A file containing only generated sections (even a partial seed) or Matt's generated block is still setup output. Distinguish project code from scaffold files and installed skills.
+Before any writes, record which files contain user content. Keep that distinction through Matt's setup and seeding. On interrupted runs, compare existing sections with this skill's templates. A file containing only generated sections (even a partial seed) or Matt's generated block is still setup output. Distinguish project code from scaffold files and installed skills.
 
-If both instruction files are regular files, show the combined text and offer to merge them into `AGENTS.md` with `CLAUDE.md` linked to it. On approval verify the merged file before replacing the other with a relative symlink. If declined, keep both and apply steps 3 and 4 to each.
+If both `AGENTS.md` and `CLAUDE.md` are real files, show the full merged text preserving both originals and ask separately whether to merge into `AGENTS.md` and link `CLAUDE.md` to it. Wait for the answer before publication or configuration.
+
+- On yes, write and verify both originals in `AGENTS.md` before running `ln -sf AGENTS.md CLAUDE.md`. Treat the result as user content if either file had any.
+- On refusal, keep both real files. Use **both** as independent targets in steps 3 and 4, overriding Matt's preference for `CLAUDE.md`. Keep each file's own text in place.
+- Merge approval covers only the merge.
 
 ## 2. Publish
 
@@ -32,22 +36,22 @@ Read `.agents/skills/setup-matt-pocock-skills/SKILL.md` and follow it in place, 
 
 Treat GitHub Issues, default triage labels and single-context domain docs as answered. Check the Agent skills block, its three linked docs and the actual repository labels independently. Skip completed work.
 
-For missing configuration, include the exact draft in the same final reply as the approval question. Show the `## Agent skills` block, each new document by path with its contents or a link to the exact draft, and missing labels. Ask for this configuration as one change.
+For missing configuration, include the exact draft in the same final reply as the approval question. Name every target file and show the exact `## Agent skills` additions for each (show identical additions once), each new document by path with its contents or a link to the exact draft, and missing labels. Ask for this configuration as one change.
 
 Wait for approval before writing or creating labels. If declined, leave the draft unapplied and stop. Verify each label and each pointer to a populated document.
 
 ## 4. Seed the Living documents
 
-Read these templates relative to this skill. Copy their Markdown verbatim. Fill missing sections directly in missing, empty or generated-only files without another approval. For files containing user content before Initiation, show each proposed addition and apply only approved changes.
+Read these templates relative to this skill. Copy their Markdown verbatim. Fill missing sections directly in missing, empty or generated-only files without another approval. For files with user content, collect the remaining additions below into one approval request after Matt's setup. Show the exact Markdown by path in the reply with the question, one numbered item per file. Wait before writing any of these additions. Apply only the user's selections and report declined items under **Skipped**. Continue to sync approved work even if all seeds are declined.
 
-- [AGENTS.md](templates/AGENTS.md) — insert only sections whose level-two headings are absent, in template order after the complete `## Agent skills` block. Leave existing sections intact.
-- [ARCHITECTURE.md](templates/ARCHITECTURE.md), [CODING_STANDARDS.md](templates/CODING_STANDARDS.md) and [SELF_LEARNING.md](templates/SELF_LEARNING.md) — keep existing headers, including edited ones. For a populated file lacking its seed header, offer to prepend it.
+- [AGENTS.md](templates/AGENTS.md) — insert only sections whose level-two headings are absent, in template order after the complete `## Agent skills` block. Match by heading alone, even when the body differs. Preserve each existing section verbatim.
+- [ARCHITECTURE.md](templates/ARCHITECTURE.md), [CODING_STANDARDS.md](templates/CODING_STANDARDS.md) and [SELF_LEARNING.md](templates/SELF_LEARNING.md) — keep existing headers, including edited ones. A title alone does not establish the entry format. Where the header is absent, offer to prepend the template and a blank line, preserving the original bytes underneath.
 
 Verify every accepted section appears once and the seed files match the templates wherever written.
 
 ## 5. Sync and report
 
-Review the diff. Keep unrelated edits out of the setup commit. Call "to-github" as in step 2, explicitly requesting a commit of outstanding setup output and a sync, including any unpushed setup commit. Skip if clean and the remote branch already matches HEAD. Verify the pushed tip matches HEAD.
+Check the diff against the approved drafts and automatic seeds. Resolve any discrepancy before pushing. Keep unrelated edits out of the setup commit. Call "to-github" as in step 2, explicitly requesting a commit of outstanding setup output and a sync, including any unpushed setup commit. Skip if clean and the remote branch already matches HEAD. Verify the pushed tip matches HEAD.
 
 End with these lines, leaving out any that are empty: **Done**: <what changed, with links> / **Skipped**: <what was left out, and why> / **Next**: `/<skill>`: <one-line reason>.
 

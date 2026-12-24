@@ -372,7 +372,8 @@ class Fixture:
             if self.repo and self.skill in ("to-github", "setup-vexelion-workspace"):
                 args += ["Bash(gh api user:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
                 if self.skill == "setup-vexelion-workspace":
-                    args += ["Bash(gh label list:*)", "Bash(gh label create:*)"]
+                    args += ["Bash(gh label list:*)", "Bash(gh label create:*)",
+                             "Bash(ln -sf AGENTS.md CLAUDE.md)"]
                 for quote in ("", '"', "'"):
                     for suffix in ("", "/branches/main"):
                         args.append(f"Bash(gh api {quote}repos/{self.repo}{suffix}{quote}:*)")
