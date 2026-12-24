@@ -1,5 +1,6 @@
 import signal
 
+import record_corrections
 import setup_workspace as setup
 import to_architecture
 import to_github
@@ -9,6 +10,10 @@ from runner import main
 
 # Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
+    "record-corrections/mixed": (record_corrections.mixed, "local", ()),
+    "record-corrections/stated": (record_corrections.stated, "local", ()),
+    "record-corrections/nothing": (record_corrections.nothing, "local", ()),
+    "record-corrections/oversized": (record_corrections.oversized, "local", ()),
     "setup-vexelion-workspace/missing": (setup.missing, "local", ()),
     "setup-vexelion-workspace/code": (setup.code, "local", ()),
     "setup-vexelion-workspace/environment": (setup.environment, "local", ()),

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Record Corrections"
+  short_description: "Record a session's corrections, or a rule you state, in the right project document."
+policy:
+  allow_implicit_invocation: false

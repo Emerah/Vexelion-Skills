@@ -235,7 +235,8 @@ class RunnerTests(unittest.TestCase):
     def test_replies_resume_same_session_in_order(self):
         for harness in runner.HARNESSES:
             for reply, expected in (("yes", ["yes"]), ("no", ["no"]),
-                                    (["no", "1,3"], ["no", "1,3"])):
+                                    (["no", "1,3"], ["no", "1,3"]),
+                                    (["no", lambda answer: f"after {answer}"], ["no", "after no"])):
                 with self.subTest(harness=harness, reply=reply), tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     fixture = runner.Fixture(root, harness, "to-pr", ("pr",), None)

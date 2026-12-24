@@ -18,8 +18,9 @@ spec through delivery.
 - **Living documents.**
   [Architecture mapping](skills/to-architecture/SKILL.md)
   turns a spec or code into this map.
-  Planned `/record-corrections` captures feedback and
-  `/prune-docs` maintains the guidance.
+  [Correction capture](skills/record-corrections/SKILL.md)
+  records approved feedback.
+  Planned `/prune-docs` maintains the guidance.
 
 - **Milestones (planned).** `/to-milestones` groups tickets.
   `/milestone-review` compares delivered work with the spec,
@@ -48,6 +49,8 @@ spec through delivery.
   `not yet enforced`
 - `/to-pr` → Matt's `/pr` for new PR bodies.
   `not yet enforced`
+- `/record-corrections` → Matt's `/domain-modeling` for the
+  format of a new glossary. `not yet enforced`
 - Planned `/milestone-review` → Matt's `/code-review` and
   `/improve-codebase-architecture` for analysis.
   Architecture edits stay with `/to-architecture`.

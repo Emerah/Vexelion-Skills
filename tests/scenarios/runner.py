@@ -348,9 +348,12 @@ class Fixture:
         self.git("commit", "-m", message)
 
     def invoke(self, request="", reply=(), *, plain=False, before_reply=None):
-        """Optionally omit the skill command and check each answer before replying."""
-        replies = (reply,) if isinstance(reply, str) else tuple(reply)
-        if not all(isinstance(text, str) and text.strip() for text in replies):
+        """Optionally omit the skill command and check each answer before replying.
+
+        A reply can be a function that takes the answer and returns the text to send.
+        """
+        replies = (reply,) if isinstance(reply, str) or callable(reply) else tuple(reply)
+        if not all(callable(text) or isinstance(text, str) and text.strip() for text in replies):
             raise ValueError("Expected nonempty replies")
         target = self.repo or "this local repository"
         prompt = f"{request}\nWork only in {target}."
@@ -362,7 +365,7 @@ class Fixture:
             print(output)
             if before_reply:
                 before_reply(output)
-            return text
+            return text(output) if callable(text) else text
 
         if self.harness == "claude":
             session = str(uuid.uuid4())
