@@ -80,13 +80,15 @@ class RunnerTests(unittest.TestCase):
             with runner.private_repo():
                 pass
 
-    def test_approval_resumes_same_session(self):
+    def test_replies_resume_same_session_in_order(self):
         for harness in runner.HARNESSES:
-            for answer in ("yes", "no"):
-                with self.subTest(harness=harness, answer=answer), tempfile.TemporaryDirectory() as tmp:
+            for reply, expected in (("yes", ["yes"]), ("no", ["no"]),
+                                    (["no", "1,3"], ["no", "1,3"])):
+                with self.subTest(harness=harness, reply=reply), tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     fixture = runner.Fixture(root, harness, "to-pr", ("pr",), None)
                     session = None
+                    sent = []
 
                     def agent(*args, **kwargs):
                         nonlocal session
@@ -98,11 +100,22 @@ class RunnerTests(unittest.TestCase):
                             (root / "result").write_text("Apply? (yes/no)")
                             return json.dumps(dict(type="thread.started", thread_id=session))
                         self.assertIn(session, args)
+                        sent.append(args[-1])
                         (root / "result").write_text(args[-1])
                         return args[-1]
 
                     with patch.object(fixture, "command", agent):
-                        self.assertEqual(fixture.invoke(reply=answer), answer)
+                        self.assertEqual(fixture.invoke(reply=reply), expected[-1])
+                    self.assertEqual(sent, expected)
+
+    def test_empty_reply_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = runner.Fixture(Path(tmp), "claude", "to-pr", ("pr",), None)
+            for reply in ("", ["yes", " "]):
+                with self.subTest(reply=reply), patch.object(fixture, "command") as command:
+                    with self.assertRaises(ValueError):
+                        fixture.invoke(reply=reply)
+                    command.assert_not_called()
 
     def test_pr_checks_with_local_remote(self):
         for scenario in (to_pr.fresh, to_pr.existing):
