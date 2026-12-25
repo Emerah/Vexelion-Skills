@@ -1,0 +1,5 @@
+interface:
+  display_name: "To GitHub Release"
+  short_description: "Propose a version and release notes, then publish a tagged GitHub release."
+policy:
+  allow_implicit_invocation: false

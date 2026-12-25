@@ -408,6 +408,13 @@ class Fixture:
                     for quote in ("", '"', "'"):
                         for path in ("milestones", "issues"):
                             args.append(f"Bash(gh api {flags}{quote}repos/{self.repo}/{path}*)")
+            elif self.repo and self.skill == "to-github-release":
+                args += ["Bash(gh release:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)",
+                         "Bash(gh issue view:*)", "Bash(gh repo view:*)", "Bash(gh run:*)",
+                         "Bash(gh api graphql:*)", "Bash(sleep:*)"]
+                for quote in ("", '"', "'"):
+                    for path in ("branches", "commits"):
+                        args.append(f"Bash(gh api {quote}repos/{self.repo}/{path}*)")
             elif self.repo:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
                 if self.skill == "merge-pr":

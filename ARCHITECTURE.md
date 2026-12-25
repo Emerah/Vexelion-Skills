@@ -34,8 +34,9 @@ spec through delivery.
   transfer commits.
   [Pull requests](skills/to-pr/SKILL.md) publish a branch
   for review. [Merging](skills/merge-pr/SKILL.md) settles
-  every Claim, then merges and syncs `main`. Planned
-  `/to-github-release` publishes a tagged release.
+  every Claim, then merges and syncs `main`.
+  [Releases](skills/to-github-release/SKILL.md) publish a
+  tag and notes from a passing `main`.
 
 ## Invariants
 
