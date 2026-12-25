@@ -33,8 +33,9 @@ spec through delivery.
   [Publication and sync](skills/to-github/SKILL.md)
   transfer commits.
   [Pull requests](skills/to-pr/SKILL.md) publish a branch
-  for review. Planned `/merge-pr` handles review and merge,
-  and `/to-github-release` publishes a tagged release.
+  for review. [Merging](skills/merge-pr/SKILL.md) settles
+  every Claim, then merges and syncs `main`. Planned
+  `/to-github-release` publishes a tagged release.
 
 ## Invariants
 
@@ -51,6 +52,8 @@ spec through delivery.
   and Matt's `/setup-matt-pocock-skills` for configuration.
   `not yet enforced`
 - `/to-pr` → Matt's `/pr` for new PR bodies.
+  `not yet enforced`
+- `/merge-pr` → Matt's `/diagnosing-bugs` to verify Claims.
   `not yet enforced`
 - `/record-corrections` → Matt's `/domain-modeling` for the
   format of a new glossary. `not yet enforced`

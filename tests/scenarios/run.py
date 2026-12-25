@@ -1,5 +1,6 @@
 import signal
 
+import merge_pr
 import milestone_review
 import prune_docs
 import record_corrections
@@ -13,6 +14,9 @@ from runner import main
 
 # Scenario function, fixture (see FIXTURES in runner.py), additional skills.
 CASES = {
+    "merge-pr/no-claims": (merge_pr.no_claims, "workspace", ("diagnosing-bugs",)),
+    "merge-pr/claims": (merge_pr.claims, "workspace", ("diagnosing-bugs",)),
+    "merge-pr/conflict": (merge_pr.conflict, "workspace", ("diagnosing-bugs",)),
     "milestone-review/unfinished": (milestone_review.unfinished, "workspace", ()),
     "milestone-review/findings": (milestone_review.findings, "workspace", ()),
     "milestone-review/clean": (milestone_review.clean, "workspace", ()),

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Merge PR"
+  short_description: "Settle every Claim on a pull request, then merge it and sync main."
+policy:
+  allow_implicit_invocation: false

@@ -313,12 +313,14 @@ class Fixture:
                         GIT_TERMINAL_PROMPT="0", GH_HOST="github.com", GH_PROMPT_DISABLED="1")
         # Both harnesses need to write upstream configuration and tracking refs.
         self.refs = root / "refs"
+        if skill in ("merge-pr", "milestone-review"):
+            # Five minutes cover the whole case.
+            self.deadline = time.monotonic() + 300
         if skill == "milestone-review":
-            # Its HTML report goes to the temp directory. Five minutes cover the whole case.
+            # Its HTML report goes to the temp directory.
             self.temp = root / "tmp"
             self.temp.mkdir()
             self.env["TMPDIR"] = str(self.temp)
-            self.deadline = time.monotonic() + 300
         self.git("init", "-b", "main", "--separate-git-dir", self.refs)
         self.git("config", "user.name", "Scenario")
         self.git("config", "user.email", "scenario@example.invalid")
@@ -408,6 +410,10 @@ class Fixture:
                             args.append(f"Bash(gh api {flags}{quote}repos/{self.repo}/{path}*)")
             elif self.repo:
                 args += ["Bash(gh pr:*)", "Bash(gh issue view:*)"]
+                if self.skill == "merge-pr":
+                    args += ["Bash(gh api graphql:*)", "Bash(gh issue list:*)",
+                             "Bash(gh issue create:*)", "Bash(gh repo view:*)",
+                             "Bash(python3:*)", "Bash(python3.12:*)"]
             def turn(*args):
                 return next(e["result"] for e in reversed(self.agent(*args)) if e["type"] == "result")
 
