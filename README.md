@@ -4,7 +4,15 @@ The **Vexelion pack** prepares a workspace for Claude Code or Codex, keeps proje
 
 [Matt's skill pack](https://github.com/mattpocock/skills) is a required dependency. The Vexelion pack is distributed only through `npx skills`. Initiation installs both packs for the project.
 
+See the [releases](https://github.com/Emerah/Vexelion-Skills/releases) for what changed in each version.
+
 ## Initiation
+
+You need Git, Node.js 22.20.0 or later with `npx`, and [GitHub CLI](https://cli.github.com/) signed in with the `repo` scope:
+
+```sh
+gh auth login --hostname github.com --scopes repo
+```
 
 **1. In your terminal**, run this from an empty directory or an existing project root.
 
@@ -22,6 +30,17 @@ The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git
 
 This publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds the four **Living documents** (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
 
+### Update the skills
+
+Initiation installs the latest `main`, which can be newer than the last release. Running the script again adds missing skills but leaves installed ones as they are. To update those, run these commands from the project root.
+
+```sh
+npx skills check             # list updates and local changes
+npx skills update --project  # install the updates
+```
+
+This covers both packs. Commit first: updating a skill replaces any edits you made to it.
+
 ## Workflow
 
 Read down the tables for the usual order. Choose the skills that fit your work. **Next** is the suggestion each Vexelion skill ends with. It never runs automatically.
@@ -33,7 +52,7 @@ The first skill handles the other two during Initiation. For existing code, map 
 | Skill | Pack | Purpose | Next |
 | --- | --- | --- | --- |
 | `/setup-vexelion-workspace` | Vexelion | Finish Initiation after the script runs. | `/to-architecture` once you have code or an accepted spec |
-| `/to-github` | Vexelion | Publish the repository or pull and push the current branch. | `/setup-matt-pocock-skills` after first publication |
+| `/to-github` | Vexelion | Publish the repository or pull and push the current branch. | `/setup-matt-pocock-skills` after first publication or `/to-pr` after syncing a feature branch |
 | `/setup-matt-pocock-skills` | Matt | Configure the issue tracker, triage labels, and domain documentation. | |
 
 ### Define the work
@@ -119,6 +138,8 @@ Each case uses one fixture:
 | `publication` | New private `vexelion-scenario-<uuid>` | Creating a repo. Skipped without `--publication`. |
 
 Install Git and sign in to each selected CLI with `claude auth login` or `codex login`. Every fixture except `local` also needs GitHub CLI on github.com with the classic `repo` scope. `--publication` adds `delete_repo`. Run `gh auth refresh -h github.com -s repo,delete_repo` to add both. Preflight checks the entire selection before anything starts.
+
+The `workspace` and `releases` repos are private to the maintainer. Contributors can run the `local` and `publication` cases, selecting them by name. [run.py](tests/scenarios/run.py) lists each case's fixture.
 
 Agents under test use your GitHub login, so its scopes also reach your other repositories. Run only trusted skills.
 
