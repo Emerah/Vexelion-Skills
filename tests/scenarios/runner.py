@@ -339,7 +339,8 @@ class Fixture:
             link = self.path / ".claude/skills" / name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(f"../../.agents/skills/{name}")
-        self.commit("Install skills")
+        if not (publish and skill == "setup-vexelion-workspace"):
+            self.commit("Install skills")
 
     def command(self, *args, timeout=90):
         return run(*args, cwd=self.path, env=self.env, timeout=timeout)

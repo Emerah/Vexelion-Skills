@@ -18,6 +18,8 @@ Require a Git workspace and a root `skills-lock.json` with entries for `setup-ma
 
 Before writing, inventory existing project files and symlinks, including their targets. Record which files contain user content. Keep that distinction through Matt's setup and seeding. On interrupted runs, compare existing sections with this skill's templates. A file containing only generated sections (even a partial seed) or Matt's generated block is still setup output. Distinguish project code from scaffold files and installed skills.
 
+Check staged, unstaged and untracked paths before preparing files. An initial publication includes the project contents and installed packs. For an existing origin, stop before writing if unrelated edits would prevent a clean sync. Name the paths and give a Fix line suggesting the user commit or stash those edits first. Leave the index and working tree intact.
+
 If `AGENTS.md` and `CLAUDE.md` are independent regular files, show the full merged text preserving both originals and ask separately whether to merge into `AGENTS.md` and link `CLAUDE.md` to it. Wait for the answer before publication or configuration.
 
 - On yes, write and verify both originals in `AGENTS.md` before running `ln -sf AGENTS.md CLAUDE.md`. Treat the result as user content if either file had any.

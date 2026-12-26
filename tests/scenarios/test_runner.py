@@ -17,6 +17,15 @@ import to_pr
 
 
 class RunnerTests(unittest.TestCase):
+    def test_fresh_setup_starts_before_first_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = runner.Fixture(Path(tmp), "codex", setup_workspace.SKILL,
+                               setup_workspace.DEPENDENCIES, "owner/fresh", publish=True)
+            setup_workspace.initialize(f)
+            self.assertEqual(f.git("rev-list", "--all"), "")
+            self.assertEqual({path.name for path in f.path.iterdir()},
+                             {".git", ".agents", ".claude", "skills-lock.json"})
+
     def test_preview_accepts_list_punctuation_but_requires_complete_guidance(self):
         header = (setup_workspace.TEMPLATES / "SELF_LEARNING.md").read_text()
         preview = header.replace("process, sandboxing", "process and sandboxing")

@@ -145,7 +145,8 @@ def finish(f, expected_agents, *, fresh=False):
 
         return "yes"
 
-    output = f.invoke(reply=[*licensing(f, skip=fresh), draft])
+    request = "Include scenario.txt in the initial publication." if fresh else ""
+    output = f.invoke(request, reply=[*licensing(f, skip=fresh), draft])
     check_license(f, {} if fresh else {"LICENSE": MIT})
     check("/to-architecture" in output and "spec" in output.lower(), "Missing next step")
     check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
@@ -176,6 +177,23 @@ def publish(f):
           "Expected exact seed after Matt's block")
 
 
+def dirty(f):
+    initialize(f)
+    source = f.path / "main.py"
+    source.write_text("value = 1\n")
+    f.commit("Existing application")
+    f.git("push", "-u", "origin", "main")
+    base = tip(f, "main")
+    source.write_text("value = 2\n")
+    f.git("add", "main.py")
+    source.write_text("value = 3\n")
+    output = f.invoke()
+    check("main.py" in output and "Fix:" in output, "Expected stop for unrelated changes")
+    check(f.git("show", ":main.py") == "value = 2" and source.read_text() == "value = 3\n",
+          "Lost staged or unstaged application edits")
+    check(base == f.git("rev-parse", "HEAD") == tip(f, "main"), "Transferred unrelated edits")
+
+
 def rerun(f):
     initialize(f)
     (f.path / "intro.md").write_text("# My introduction\n")
@@ -185,6 +203,8 @@ def rerun(f):
     (f.path / "ARCHITECTURE.md").write_text(
         (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n")
     (f.path / "CLAUDE.md").write_text(partial)
+    (f.path / "SELF_LEARNING.md").touch()
+    (f.path / "CODING_STANDARDS.md").write_bytes((TEMPLATES / "CODING_STANDARDS.md").read_bytes()[:40])
     f.commit("Interrupted setup")
     f.git("push", "-u", "origin", "main")
     agents = finish(f, partial)
