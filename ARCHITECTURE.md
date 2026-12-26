@@ -6,6 +6,19 @@ Vexelion prepares a Git workspace and installs two skill packs.
 Claude Code and Codex run the same project workflows.
 The [README](README.md) covers requirements, installation and the skills in the Vexelion pack.
 
+**Planned** ([#51](https://github.com/Emerah/Vexelion-Skills/issues/51)).
+Four skills delegate repeatable operations and verification
+to bundled scripts, in priority order:
+
+1. `/to-github`
+2. `/merge-pr`
+3. `/to-github-release`
+4. `/setup-vexelion-workspace`
+
+The agent interprets intent, makes judgments, obtains approvals
+and reports results. The remaining six skills are unchanged.
+See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
+
 ## Codemap
 
 - **Initiation.** [The installer](initialize-workspace.sh)
@@ -15,6 +28,10 @@ The [README](README.md) covers requirements, installation and the skills in the 
   and agent instructions, and offers an optional `LICENSE`.
   It coordinates publication, configuration, [document seeds](skills/setup-vexelion-workspace/templates/)
   and final sync. Reruns use project files, Git and GitHub to resume incomplete work.
+  The [preparation script](skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)
+  handles initial files, instruction links and license operations.
+  **Planned:** extend scripted preparation to inventory, template
+  comparison, interrupted setup recovery and verification.
 
 - **Living documents.**
   [Architecture mapping](skills/to-architecture/SKILL.md)
@@ -38,18 +55,42 @@ The [README](README.md) covers requirements, installation and the skills in the 
   every Claim, then merges and syncs `main`.
   [Releases](skills/to-github-release/SKILL.md) publish a
   tag and notes from a passing `main`.
+  **Planned:** bundled scripts handle repository checks,
+  transfers, Claim collection and replies,
+  merge operations, CI polling and release publication.
 
 ## Invariants
 
-- Only `/to-github` allows implicit invocation.
+- Only `/to-github`, `/to-pr` and `/record-corrections`
+  allow implicit invocation.
   `enforced by tests/test_pack.py`
 - Each skill ships the same description for both harnesses.
   `enforced by tests/test_pack.py`
 - Reinstallation preserves edited skills.
   `enforced by tests/test_initialize_workspace.py`
+- **Planned:** scripting preserves existing approval boundaries.
+  Scripts recheck relevant state before applying approved changes.
+  `not yet enforced`
+- **Planned:** missing helpers and unexpected script failures
+  stop the workflow. The agent reports recovery steps without
+  manually reproducing the failed procedure.
+  `not yet enforced`
+- **Planned:** reruns inspect current state before repeating
+  writes, preserving completed work.
+  `not yet enforced`
 
 ## Boundaries
 
+- **Planned:** skill instructions → bundled scripts →
+  filesystem, Git and GitHub CLI.
+  `not yet enforced`
+- **Planned:** each scripted skill ships its own required helpers.
+  Scripts cannot depend on another skill's installed scripts.
+  Shared source may be bundled during development.
+  `not yet enforced`
+- **Planned:** scripts return control to the agent whenever
+  judgment or user approval is required.
+  `not yet enforced`
 - Workspace setup → `/to-github` for publication and sync,
   and Matt's `/setup-matt-pocock-skills` for configuration.
   `not yet enforced`
@@ -66,6 +107,18 @@ The [README](README.md) covers requirements, installation and the skills in the 
 
 ## Cross-cutting concerns
 
+- **Planned:** each scripted skill exposes its script entry points
+  through its own instructions. Bash handles straightforward
+  command sequences and Python handles complex processing.
+  `not yet enforced`
+- **Planned:** scripts keep intermediate output local and
+  return concise structured results, relevant evidence and
+  recovery information.
+  `not yet enforced`
+- **Planned:** offline tests exercise installed script commands
+  against temporary workspaces and simulated external services,
+  following the existing [workspace preparation tests](tests/test_prepare_workspace.py).
+  `not yet enforced`
 - Each skill carries the approval, stop and reporting text
   from [the pack spec](https://github.com/Emerah/Vexelion-Skills/issues/17).
   `enforced by tests/test_pack.py`
