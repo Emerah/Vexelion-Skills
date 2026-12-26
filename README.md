@@ -8,8 +8,8 @@ See the [releases](https://github.com/Emerah/Vexelion-Skills/releases) for what 
 
 ## Requirements
 
-- Git
-- Python 3.9 or later as `python3`, for `/to-github`
+- Git (2.38 or later for `/merge-pr`)
+- Python 3.9 or later as `python3`, for `/to-github` and `/merge-pr`
 - Node.js 22.20.0 or later with `npx`
 - [GitHub CLI](https://cli.github.com/) signed in with the `repo` scope. Run `gh auth login --hostname github.com --scopes repo`.
 - Matt's skill pack, which the install script installs for you.

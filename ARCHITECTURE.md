@@ -53,11 +53,12 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
   checks, scans, commits, transfers and verifies.
   [Pull requests](skills/to-pr/SKILL.md) publish a branch
   for review. [Merging](skills/merge-pr/SKILL.md) settles
-  every Claim, then merges and syncs `main`.
+  every Claim, then merges and syncs `main`. Its
+  [merge script](skills/merge-pr/scripts/merge.py) gathers Claims,
+  posts prepared outcomes, merges and cleans up.
   [Releases](skills/to-github-release/SKILL.md) publish a
   tag and notes from a passing `main`.
-  **Planned:** bundled scripts handle Claim collection and replies,
-  merge operations, CI polling and release publication.
+  **Planned:** bundled scripts handle CI polling and release publication.
 
 ## Invariants
 
