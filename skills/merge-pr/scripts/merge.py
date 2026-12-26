@@ -20,7 +20,6 @@ import sys
 import time
 
 MAIN = "refs/heads/main"
-RERUN = "Resolve the reported problem, then run /merge-pr again. It checks what is already done first."
 AGAIN = "Run /merge-pr again to inspect the current pull request."
 FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"}
 OUTCOMES = {"fixed": "commit", "planned": "issue", "new-issue": "issue", "not-reproducible": None}
@@ -154,9 +153,9 @@ def environment():
 ENV = environment()
 
 
-def attempt(*args, env=None, stdin=subprocess.DEVNULL):
+def attempt(*args):
     # Own session, so an interruption also ends hooks and transports.
-    with subprocess.Popen(args, env={**ENV, **(env or {})}, stdin=stdin, stdout=subprocess.PIPE,
+    with subprocess.Popen(args, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as process:
         try:
             out, err = process.communicate()
@@ -173,16 +172,16 @@ def attempt(*args, env=None, stdin=subprocess.DEVNULL):
     return subprocess.CompletedProcess(args, process.returncode, os.fsdecode(out), os.fsdecode(err))
 
 
-def run(*args, **options):
-    result = attempt(*args, **options)
+def run(*args):
+    result = attempt(*args)
     if result.returncode:
         detail = safe(result.stderr.strip() or result.stdout.strip())[-600:]
         raise Failure(f"{' '.join(args[:2])} failed with status {result.returncode}: {detail}")
     return result.stdout
 
 
-def git(*args, **options):
-    return run("git", *args, **options).strip()
+def git(*args):
+    return run("git", *args).strip()
 
 
 def git_path(name):
@@ -238,12 +237,22 @@ class Merge:
     def __init__(self, options):
         self.options = options
         self.done, self.remaining, self.notes = [], [], []
+        self.links, self.record, self.number = {}, None, None
 
-    def finish(self, step, description=None):
+    def finish(self, step=None, description=None):
+        """Record a completed step, so a later run can still report it."""
         if step in self.remaining:
             self.remaining.remove(step)
-        if description:
+        if description and description not in self.done:
             self.done.append(description)
+        self.record["done"] = self.done
+        self.save()
+
+    def resume(self):
+        """Return how to continue. Settlement needs the state to find its saved outcomes."""
+        if self.record and "outcomes" in self.record:
+            return f"run `/merge-pr {self.number} --state {self.record['state']}`"
+        return f"run `/merge-pr {self.number}` again" if self.number else "run /merge-pr again"
 
     # Local state
 
@@ -293,13 +302,12 @@ class Merge:
         lines = [line for line in run("git", "status", "--porcelain", "--untracked-files=all").splitlines() if line]
         if lines:
             raise Stop("The working tree has uncommitted changes.",
-                       "Commit or stash the listed files, then run /merge-pr again.",
+                       f"Commit or stash the listed files, then {self.resume()}.",
                        paths=listing((line[3:] for line in lines), 100))
 
     # The record lets an interrupted run resume without repeating writes.
 
     def load(self):
-        self.file = git_path(f"vexelion-merge-pr-{self.number}.json")
         try:
             record = json.loads(self.file.read_text())
         except FileNotFoundError:
@@ -333,9 +341,10 @@ class Merge:
         match = re.fullmatch(r"refs/pull/(\d+)/head", ref)
         if match:
             return int(match[1])
-        found = json.loads(run("gh", "pr", "list", "-R", self.name, "--state", "open", "--head", self.branch,
-                               "--json", "number,isCrossRepository"))
         fork = bool(ref) and self.setting("remote", self.branch) != "origin"
+        name = ref.replace("refs/heads/", "", 1) if fork else self.branch
+        found = json.loads(run("gh", "pr", "list", "-R", self.name, "--state", "open", "--head", name,
+                               "--json", "number,isCrossRepository"))
         found = [pr["number"] for pr in found if pr["isCrossRepository"] == fork]
         if len(found) != 1:
             raise Stop(f"{safe(self.branch)} has {len(found) or 'no'} open pull request{'s' * (len(found) > 1)}.",
@@ -443,7 +452,8 @@ class Merge:
                 continue
             entry = {"path": safe(thread["path"]), "line": thread["line"] or thread["originalLine"]}
             kept = {"thread": thread["id"], "seen": self.seen(thread),
-                    "marker": digest([thread["id"], self.seen(thread)])}
+                    "marker": digest([thread["id"], self.seen(thread)]),
+                    "origin": digest(["issue", self.number, thread["id"]])}
             if thread["isOutdated"]:
                 url = thread["comments"][0]["url"] if thread["comments"] else None
                 outdated.append(({"id": f"O{len(outdated) + 1}", **entry, "url": url}, kept))
@@ -461,7 +471,8 @@ class Merge:
             workflow = ((check.get("checkSuite") or {}).get("workflowRun") or {}).get("workflow") or {}
             name = safe(" / ".join(filter(None, (workflow.get("name"), check.get("name") or check.get("context")))))
             claims.append(({"id": f"C{index}", "check": name, **self.failure(check)},
-                           {"check": name, "marker": digest(["check", check["id"]])}))
+                           {"check": name, "marker": digest(["check", check["id"]]),
+                            "origin": digest(["issue", self.number, name])}))
         return claims, outdated
 
     @staticmethod
@@ -486,31 +497,33 @@ class Merge:
         unpushed = git("log", "--format=%h %s", f"{head}..refs/heads/{local}").splitlines() if local else []
         if unpushed:
             previous = self.load()
-            resume = (f" To resume the interrupted run instead, repeat it with `--state {previous['state']}`."
+            resume = (f" To resume the interrupted run instead, run `/merge-pr {self.number} --state {previous['state']}`."
                       if previous and previous["head"] == head else "")
             raise Stop(f"{safe(local)} has {len(unpushed)} unpushed commit(s).", "Run /to-pr." + resume,
                        commits=listing(unpushed, 20))
         self.require_mergeable(head)
         claims, outdated = self.collect(head)
-        self.load()  # Sets the path. This inspection replaces any earlier record.
-        self.record = {"repository": self.name.lower(), "head": head, "local": local, "issues": {},
+        self.record = {"repository": self.name.lower(), "head": head, "local": local,
                        "claims": {shown["id"]: kept for shown, kept in claims},
-                       "outdated": {shown["id"]: kept for shown, kept in outdated}}
+                       "outdated": {shown["id"]: {**kept, "where": f"{shown['path']}:{shown['line']} {shown['url']}"}
+                                    for shown, kept in outdated}}
         self.record["state"] = digest([self.number, self.record])
         if not claims:
             if outdated:
-                self.notes.append(f"Left {len(outdated)} outdated review thread(s) unresolved.")
+                self.notes += ["Left outdated thread unresolved: " + kept["where"]
+                               for kept in self.record["outdated"].values()]
                 self.record["outdated"] = {}
             self.record["outcomes"] = {"claims": {}, "issues": {}}
             self.save()
-            return
+            if not self.options.inspect:
+                return
         self.save()
-        if git("rev-parse", "HEAD") != head or self.branch != local:
+        if claims and (git("rev-parse", "HEAD") != head or self.branch != local):
             run("gh", "pr", "checkout", str(self.number), "-R", self.name)
+            self.record["local"] = git("branch", "--show-current")
+            self.finish(description=f"Checked out {safe(self.record['local'])}")
             if git("rev-parse", "HEAD") != head:
                 raise Stop("The checked-out branch does not match the pull request head.", AGAIN)
-            self.record["local"] = git("branch", "--show-current")
-            self.save()
         raise Decision(
             pull_request=self.number, url=self.pr["url"], title=safe(self.pr["title"]),
             body=evidence(self.pr["body"]), head=head, branch=self.record["local"],
@@ -574,26 +587,35 @@ class Merge:
             raise Stop(f"Pull request #{self.number} was merged without the fixes.",
                        "Open a new pull request for them with /to-pr.", merged=self.pr["headRefOid"], fixes=self.target)
         self.fetch()
-        threads = self.recheck_threads()
-        self.check_references(outcomes, fixes)
+        # Once everything is answered and merged, later comments can't hold up the cleanup.
+        settled = merged and record.get("settled")
+        if settled:
+            self.links = dict(enumerate(record["links"]))
+        else:
+            threads, stale = self.recheck_threads(merged)
+            self.check_references(outcomes, fixes, merged)
         if not merged:
             self.require_mergeable(self.target)
         record["outcomes"] = outcomes
         self.save()
 
         pushing = self.target != record["head"] and not record.get("pushed")
-        self.remaining = (["push fixes"] * pushing + [f"create issue {key}" for key in outcomes["issues"]]
-                          + [f"answer {key}" for key in outcomes["claims"]]
-                          + ["resolve outdated threads"] * bool(record["outdated"])
+        answers = [] if settled else [key for key in outcomes["claims"] if key not in stale]
+        self.remaining = (["push fixes"] * pushing + [f"create issue {key}" for key in outcomes["issues"] if not settled]
+                          + [f"answer {key}" for key in answers]
+                          + ["resolve outdated threads"] * bool(record["outdated"] and not settled)
                           + ["merge"] * (not merged) + ["delete remote branch", "sync main", "delete local branch"])
         if self.pr["isCrossRepository"]:
             self.remaining.remove("delete remote branch")
         if pushing:
             self.push()
-        self.create_issues(outcomes["issues"], outcomes["claims"])
-        self.answer(outcomes["claims"], threads)
+        if not settled:
+            self.create_issues(outcomes["issues"], outcomes["claims"])
+            self.answer({key: outcomes["claims"][key] for key in answers}, threads, stale)
+            record.update(settled=True, links=sorted(set(self.links.values())))
+            self.save()
         if merged:
-            self.done.append(f"Pull request #{self.number} was already merged")
+            self.finish(description=self.merged_text())
         else:
             self.merge()
         return self.clean_up()
@@ -611,36 +633,39 @@ class Merge:
             raise Stop("The local branch no longer builds on the inspected pull request head.", AGAIN)
         return tip
 
-    def recheck_threads(self):
+    def recheck_threads(self, merged):
+        """Return the current threads, and the reviewed ones that changed when it is too late to stop."""
         current = {thread["id"]: thread for thread in self.threads()}
         stale = [key for key, kept in {**self.record["claims"], **self.record["outdated"]}.items()
                  if "thread" in kept and (kept["thread"] not in current
                                           or self.seen(current[kept["thread"]]) != kept["seen"])]
-        if stale:
+        if stale and merged:
+            self.notes.append(f"Review threads changed after the inspection and were left alone: {', '.join(stale)}.")
+        elif stale:
             raise Stop("Some review threads changed after the inspection.", AGAIN, threads=stale)
         known = {kept.get("thread") for group in ("claims", "outdated") for kept in self.record[group].values()}
         new = [thread for thread in current.values() if not thread["isResolved"] and not thread["isOutdated"]
                and thread["id"] not in known]
-        if new and self.record["claims"]:
+        if new:
             self.notes.append(f"{len(new)} review thread(s) arrived after the inspection and were left open.")
-        return current
+        return current, stale
 
-    def check_references(self, outcomes, fixes):
+    def check_references(self, outcomes, fixes, merged):
         """Resolve each cited commit and issue before anything is written."""
         for claim in fixes:
             result = attempt("git", "rev-parse", "-q", "--verify", f"{claim['commit']}^{{commit}}")
             commit = result.stdout.strip()
-            if result.returncode or not is_ancestor(commit, self.target) or is_ancestor(commit, self.record["head"]):
-                raise Stop(f"{claim['commit']} is not a new commit on the pull request branch.",
+            if (result.returncode or not is_ancestor(commit, self.target)
+                    or not merged and is_ancestor(commit, self.main)):
+                raise Stop(f"{claim['commit']} is not a commit of this pull request.",
                            "Cite the commit that holds the fix.")
             claim["commit"] = commit
-        self.links = {}
         for number in {claim["issue"] for claim in outcomes["claims"].values() if claim["outcome"] == "planned"}:
             result = attempt("gh", "api", f"repos/{self.name}/issues/{number}")
             if result.returncode and "HTTP 404" not in result.stderr:
                 raise Failure("GitHub issue check failed: " + safe(result.stderr.strip())[-300:])
             issue = json.loads(result.stdout) if not result.returncode else {}
-            if issue.get("state") != "open" or "pull_request" in issue:
+            if not issue or issue["state"] != "open" and not merged or "pull_request" in issue:
                 raise Stop(f"#{number} is not an open issue.", "Cite the open issue that plans the work.")
             self.links[number] = issue["html_url"]
 
@@ -673,13 +698,13 @@ class Merge:
             detail = safe(result.stderr.strip())[-600:]
             if re.search(r"push protection|cannot contain secrets", result.stderr, re.I):
                 raise Stop("GitHub found a secret in the fixes.",
-                           "Remove it from the new commits, rotate the credential, then run the same command again.")
+                           "Remove it from the new commits, rotate the credential, then "
+                           f"{self.resume()}.")
             if re.search(PROTECTION + r"|permission|denied", result.stderr, re.I):
                 raise Stop(f"GitHub rejected the push to {safe(branch)}: {detail}",
-                           "Get push access or meet the rule, then run the same command again.")
+                           f"Get push access or meet the rule, then {self.resume()}.")
             raise Failure(f"git push failed: {detail}")
         self.record["pushed"] = self.target
-        self.save()
         self.finish("push fixes", f"Pushed fixes up to {self.target[:7]}")
 
     def create_issues(self, issues, claims):
@@ -692,16 +717,16 @@ class Merge:
             for marker in re.findall(MARKER + r" (\w+) -->", issue["body"]):
                 existing[marker] = issue["html_url"]
         for key, issue in issues.items():
-            # Name the issue by its Claims, so a later run recognizes it.
-            marker = digest(sorted(self.record["claims"][name]["marker"] for name, claim in claims.items()
-                                   if claim["outcome"] == "new-issue" and claim["issue"] == key))
-            url = self.record["issues"].get(marker) or existing.get(marker)
+            # Mark the issue with each Claim it covers, so a later run recognizes it.
+            origins = [self.record["claims"][name]["origin"] for name, claim in claims.items()
+                       if claim["outcome"] == "new-issue" and claim["issue"] == key]
+            url = next((existing[origin] for origin in origins
+                        if origin in existing and existing[origin] not in self.links.values()), None)
             if not url:
-                body = f"{issue['body'].strip()}\n\nFound in {self.pr['url']}.\n\n{MARKER} {marker} -->"
-                url = run("gh", "issue", "create", "-R", self.name, "--title", issue["title"].strip(),
-                          "--body", body).split()[-1]
-            self.record["issues"][marker] = self.links[key] = url
-            self.save()
+                markers = "\n".join(f"{MARKER} {origin} -->" for origin in dict.fromkeys(origins))
+                url = run("gh", "issue", "create", "-R", self.name, "--title", issue["title"].strip(), "--body",
+                          f"{issue['body'].strip()}\n\nFound in {self.pr['url']}.\n\n{markers}").split()[-1]
+            self.links[key] = url
             self.finish(f"create issue {key}", f"Issue {url}")
 
     def reply(self, claim):
@@ -713,7 +738,7 @@ class Merge:
         verb = "Planned" if claim["outcome"] == "planned" else "Tracked"
         return f"{verb} in {self.links[claim['issue']]}. {text}"
 
-    def answer(self, claims, threads):
+    def answer(self, claims, threads, stale):
         checks = any("check" in self.record["claims"][key] for key in claims)
         answered = self.answered() if checks else set()
         for key, claim in claims.items():
@@ -733,11 +758,13 @@ class Merge:
                 elif not replied:
                     self.notes.append(f"{key} was already resolved by someone else, so it got no reply.")
             self.finish(f"answer {key}", f"{key}: {text.splitlines()[0][:200]}")
-        for kept in self.record["outdated"].values():
+        outdated = [kept for key, kept in self.record["outdated"].items() if key not in stale]
+        for kept in outdated:
             if not threads[kept["thread"]]["isResolved"]:
                 graphql(RESOLVE, thread=kept["thread"])
-        if self.record["outdated"]:
-            self.finish("resolve outdated threads", f"Resolved {len(self.record['outdated'])} outdated thread(s)")
+        for kept in outdated:
+            self.finish("resolve outdated threads", "Resolved outdated thread " + kept["where"])
+        self.finish("resolve outdated threads")
 
     # Merge
 
@@ -749,18 +776,19 @@ class Merge:
                 return
             if not result.returncode:
                 raise Stop(f"GitHub accepted the merge of #{self.number} but has not completed it.",
-                           "Wait for the merge queue or auto-merge, then run the same command again.")
+                           f"Wait for the merge queue or auto-merge, then {self.resume()}.")
             head = self.pr["headRefOid"]
             if head not in (self.target, self.record["head"]):
                 raise Stop("The pull request head changed before the merge.", AGAIN,
                            reviewed=self.target, current=head)
             self.fetch()
             self.require_mergeable(self.target)
-            lagging = head != self.target or re.search(r"head branch was modified|head sha|not mergeable$",
-                                                      result.stderr.strip().rstrip("."), re.I)
-            if re.search(PROTECTION, result.stderr, re.I) or not lagging and self.pr["mergeStateStatus"] == "BLOCKED":
+            # After a push, GitHub can show the old head or still be working out mergeability.
+            retry = not last and self.record.get("pushed") and (head != self.target or re.search(
+                r"head branch was modified|head sha|not mergeable(?!:)", result.stderr, re.I))
+            if re.search(PROTECTION, result.stderr, re.I) or not retry and self.pr["mergeStateStatus"] == "BLOCKED":
                 self.explain_block(result)
-            if last or not self.record.get("pushed") or not lagging:
+            if not retry:
                 raise Failure("gh pr merge failed: " + safe(result.stderr.strip())[-600:])
             time.sleep(3)  # GitHub hasn't caught up with the push. Try once more.
 
@@ -769,13 +797,16 @@ class Merge:
         for delay in (1, 2, 0) if accepted else (0,):
             self.pr = self.view()
             if self.pr["state"] == "MERGED":
+                self.finish("merge", self.merged_text())
                 if self.pr["headRefOid"] != self.target:
                     raise Stop("GitHub merged a different head than the reviewed one.",
                                "Review the merge on GitHub before cleaning up.", merged=self.pr["headRefOid"])
-                self.finish("merge", f"Merged #{self.number} as {self.pr['mergeCommit']['oid'][:7]}")
                 return True
             time.sleep(delay)
         return False
+
+    def merged_text(self):
+        return f"Merged #{self.number} as {self.pr['mergeCommit']['oid'][:7]}"
 
     def explain_block(self, result):
         rules = attempt("gh", "api", f"repos/{self.name}/rules/branches/main", "--jq", "[.[].type] | unique | .[]")
@@ -792,14 +823,15 @@ class Merge:
         self.fetch()
         merge = self.pr["mergeCommit"]["oid"]
         if not is_ancestor(merge, self.main):
-            raise Stop("main on GitHub does not contain the merge commit yet.", "Run the same command again.")
+            raise Stop("main on GitHub does not contain the merge commit yet.", f"Wait a moment, then {self.resume()}.")
         old = tip_of("main")
         if old and not is_ancestor(old, self.main):
             raise Stop("Local main has commits that are not on GitHub.",
-                       "Move them to a branch, then run the same command again.",
+                       f"Move them to a branch, then {self.resume()}.",
                        commits=listing(git("log", "--format=%h %s", f"{self.main}..{MAIN}").splitlines(), 20))
         if git("branch", "--show-current") != "main":
             git("switch", "--quiet", *(("main",) if old else ("--create", "main", "--track", "origin/main")))
+            self.finish(description="Switched to main")
         git("-c", "merge.autoStash=false", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", self.main)
         self.finish("sync main", f"Synced main to {self.main[:7]}")
         tip = tip_of(local) if local and local != "main" else None
@@ -864,18 +896,20 @@ class Merge:
     def execute(self):
         self.check_local()
         self.number = self.find()
+        self.file = git_path(f"vexelion-merge-pr-{self.number}.json")
         self.pr = self.view()
-        self.links = {}
         if self.options.state:
-            self.record = self.load()
-            if not self.record or self.record["state"] != self.options.state:
+            record = self.load()
+            if not record or record["state"] != self.options.state:
                 raise Stop("The given state does not match the last inspection.", AGAIN)
+            self.record = record
         else:
             previous = self.load()
             if self.pr["state"] == "MERGED" and previous and "outcomes" in previous:
                 self.record = previous  # An earlier run merged it and still has cleanup left.
             else:
                 self.inspect()
+        self.done = self.record.get("done", [])
         return self.settle()
 
 
@@ -893,11 +927,14 @@ def interrupt(*_):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("pull_request", nargs="?", help="number or URL, default the current branch's")
+    parser.add_argument("--inspect", action="store_true", help="return the inspected state even without Claims")
     parser.add_argument("--state", help="the inspected state from a decision result")
     parser.add_argument("--outcomes", help="JSON file with an outcome for every Claim, or - for standard input")
     options = parser.parse_args()
     if options.outcomes and not options.state:
         parser.error("--outcomes needs --state")
+    if options.inspect and options.state:
+        parser.error("--inspect and --state exclude each other")
     sys.stdout.reconfigure(encoding="utf-8")
     signal.signal(signal.SIGTERM, interrupt)
     merge = Merge(options)
@@ -915,7 +952,8 @@ def main():
         problem = str(failure)
     except Exception as error:  # The message could quote file content.
         problem = f"Unexpected {type(error).__name__} in merge.py."
-    return report("error", 1, problem=problem, fix=RERUN, **progress())
+    return report("error", 1, problem=problem, fix=f"Resolve the reported problem, then {merge.resume()}. "
+                  "It checks what is already done first.", **progress())
 
 
 if __name__ == "__main__":
