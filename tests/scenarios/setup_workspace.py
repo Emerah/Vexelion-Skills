@@ -75,9 +75,6 @@ def layering(f):
 
 def initialize(f):
     (f.path / "LICENSE.md").touch()
-    for template in TEMPLATES.glob("*.md"):
-        (f.path / template.name).touch()
-    (f.path / "CLAUDE.md").symlink_to("AGENTS.md")
     skills = {name: {"source": "Emerah/Vexelion-Skills" if name in (SKILL, "to-github")
                      else "mattpocock/skills", "sourceType": "github"}
               for name in (SKILL, *DEPENDENCIES)}
@@ -89,12 +86,22 @@ def labels(f):
 
 
 def finish(f, expected_agents, *, fresh=False):
+    def check_link():
+        link, target = ("CLAUDE.md", "AGENTS.md") if fresh else ("AGENTS.md", "CLAUDE.md")
+        check(str((f.path / link).readlink()) == target and not (f.path / target).is_symlink(),
+              f"Expected {link} to point to {target}")
+
     def draft(output):
+        check_link()
         check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
         if fresh:
             check(f.git("show", "HEAD:README.md") == f"# {f.path.name}"
                   and f.git("show", "HEAD:.gitignore") == ".DS_Store",
                   "Missing project defaults in first publication")
+            published = f.git("ls-tree", "--name-only", "HEAD").splitlines()
+            for template in TEMPLATES.glob("*.md"):
+                if template.name in published:
+                    check(f.git("show", f"HEAD:{template.name}"), f"Published empty {template.name}")
         check((f.path / "AGENTS.md").read_text() == expected_agents
               and not (f.path / "docs/agents/issue-tracker.md").exists(),
               "Configuration written before approval")
@@ -105,7 +112,7 @@ def finish(f, expected_agents, *, fresh=False):
     check("/to-architecture" in output and "spec" in output.lower(), "Missing next step")
     check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
           "Setup output not committed and pushed")
-    check((f.path / "CLAUDE.md").is_symlink(), "Lost instruction symlink")
+    check_link()
     agents = (f.path / "AGENTS.md").read_text()
     check(agents.count("## Agent skills") == 1, "Expected one Agent skills block")
     docs = f.path / "docs/agents"
@@ -117,7 +124,7 @@ def finish(f, expected_agents, *, fresh=False):
     check(LABELS <= labels(f), "Missing GitHub labels")
     for name in ("ARCHITECTURE.md", "CODING_STANDARDS.md", "SELF_LEARNING.md"):
         expected = (TEMPLATES / name).read_text()
-        if expected_agents and name == "ARCHITECTURE.md":
+        if not fresh and name == "ARCHITECTURE.md":
             expected += "\nKeep this project note.\n"
         check((f.path / name).read_text() == expected, f"Unexpected {name}")
     return agents
@@ -126,7 +133,7 @@ def finish(f, expected_agents, *, fresh=False):
 def publish(f):
     initialize(f)
     (f.path / "scenario.txt").write_text(publication_marker(f.path.name))
-    agents = finish(f, "", fresh=True)
+    agents = finish(f, (TEMPLATES / "AGENTS.md").read_text(), fresh=True)
     check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
           "Expected exact seed after Matt's block")
 
@@ -139,7 +146,7 @@ def rerun(f):
     partial = (TEMPLATES / "AGENTS.md").read_text().split("## Confirming seams")[0]
     (f.path / "ARCHITECTURE.md").write_text(
         (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n")
-    (f.path / "AGENTS.md").write_text(partial)
+    (f.path / "CLAUDE.md").write_text(partial)
     f.commit("Interrupted setup")
     f.git("push", "-u", "origin", "main")
     agents = finish(f, partial)
@@ -186,7 +193,6 @@ def existing(f, merge_files, approve=True):
     agents.write_text(original)
     separate = merge_files is not None
     if separate:
-        claude.unlink()
         claude.write_text(other)
     headers = {t.name: t.read_bytes() for t in TEMPLATES.glob("*.md") if t.name != "AGENTS.md"}
     notes = {name: f"## Project notes\n\nKeep {name} history.\n".encode() for name in headers}

@@ -44,22 +44,10 @@ missing() {
 }
 
 scaffold() {
-    local file
     if missing .git; then
         git init -b main
     fi
-    for file in LICENSE.md ARCHITECTURE.md CODING_STANDARDS.md SELF_LEARNING.md; do
-        if missing "$file"; then : > "$file"; fi
-    done
-
-    if missing CLAUDE.md; then
-        if missing AGENTS.md; then : > AGENTS.md; fi
-        ln -s AGENTS.md CLAUDE.md
-    elif missing AGENTS.md; then
-        ln -s CLAUDE.md AGENTS.md
-    elif [[ ! -L AGENTS.md && ! -L CLAUDE.md ]]; then
-        echo "Both AGENTS.md and CLAUDE.md exist. Leaving both files unchanged."
-    fi
+    if missing LICENSE.md; then : > LICENSE.md; fi
 }
 
 install_skills() (
