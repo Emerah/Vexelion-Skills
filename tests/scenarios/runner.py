@@ -1,4 +1,4 @@
-"""Run paid, on-demand skill scenarios. See README.md."""
+"""Run one paid pre-release scenario. See README.md."""
 import argparse
 import base64
 from contextlib import contextmanager, nullcontext
@@ -72,8 +72,9 @@ def run_agent(*args, cwd=None, env=None, timeout=600):
     text = {"out": [], "err": []}
 
     def read(name, pipe):
-        for line in pipe:
-            lines.put((name, line))
+        with pipe:
+            for line in pipe:
+                lines.put((name, line))
         lines.put((name, None))
 
     for name, pipe in (("out", process.stdout), ("err", process.stderr)):
@@ -301,6 +302,7 @@ class Fixture:
         # Unique on a persistent repo, where closed pull requests from earlier runs remain.
         self.branch = f"feature-{uuid.uuid4().hex[:8]}" if repo else "feature"
         self.transcript = ""
+        self.session = None
         self.deadline = None
         self.path = root / (repo.split("/")[-1] if publish else "project")
         self.path.mkdir()
@@ -380,7 +382,6 @@ class Fixture:
             return text(output) if callable(text) else text
 
         if self.harness == "claude":
-            session = str(uuid.uuid4())
             args = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--add-dir", self.refs,
                     *(["--add-dir", self.temp] if self.skill == "milestone-review" else []),
                     "--permission-mode", "dontAsk", "--allowedTools",
@@ -425,29 +426,33 @@ class Fixture:
                     args += ["Bash(gh api graphql:*)", "Bash(gh issue list:*)",
                              "Bash(gh issue create:*)", "Bash(gh repo view:*)",
                              "Bash(python3:*)", "Bash(python3.12:*)"]
-            def turn(*args):
-                return next(e["result"] for e in reversed(self.agent(*args)) if e["type"] == "result")
 
-            output = turn(*args, "--session-id", session, "--", prompt)
-            for text in replies:
-                text = respond(output, text)
-                if text is None:
-                    return output
-                output = turn(*args, "--resume", session, "--", text)
+            def turn(text):
+                flag = "--resume" if self.session else "--session-id"
+                if not self.session:
+                    self.session = str(uuid.uuid4())
+                events = self.agent(*args, flag, self.session, "--", text)
+                return next(e["result"] for e in reversed(events) if e["type"] == "result")
         else:
             result = self.path.parent / "result"
             args = ["codex", "exec", "--sandbox", "workspace-write", "--add-dir", self.refs]
             if self.repo:
                 args += ["-c", "sandbox_workspace_write.network_access=true"]
-            events = self.agent(*args, "--json", "-o", result, prompt)
-            if replies:
-                session = next(e["thread_id"] for e in events if e["type"] == "thread.started")
-            for text in replies:
-                text = respond(result.read_text(), text)
-                if text is None:
-                    return result.read_text().strip()
-                self.agent(*args, "resume", "--json", "-o", result, session, text)
-            output = result.read_text().strip()
+
+            def turn(text):
+                if self.session:
+                    self.agent(*args, "resume", "--json", "-o", result, self.session, text)
+                else:
+                    events = self.agent(*args, "--json", "-o", result, text)
+                    self.session = next(e["thread_id"] for e in events if e["type"] == "thread.started")
+                return result.read_text().strip()
+
+        output = turn(prompt)
+        for text in replies:
+            text = respond(output, text)
+            if text is None:
+                return output
+            output = turn(text)
         print(output)
         return output
 
@@ -476,33 +481,28 @@ def run_case(harness, key, case):
 
 
 def main(cases):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("selector", nargs="?", help="skill or skill/scenario")
-    parser.add_argument("--harness", choices=(*HARNESSES, "both"), default="both")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("selector", choices=cases, metavar="skill/case")
+    parser.add_argument("--paid-release", action="store_true", required=True,
+                        help="authorize one paid session per selected harness before release")
+    parser.add_argument("--harness", choices=(*HARNESSES, "both"), required=True)
     parser.add_argument("--publication", action="store_true",
-                        help="also run scenarios that create a GitHub repository")
+                        help="allow this case to create a GitHub repository")
     args = parser.parse_args()
-    for key, (_, kind, _) in cases.items():
-        if kind not in FIXTURES:
-            parser.error(f"{key} needs a fixture from {', '.join(FIXTURES)}")
-    matching = [key for key in cases if args.selector in (None, key, key.split("/")[0])]
-    if not matching:
-        parser.error("Choose a skill or one of " + ", ".join(cases))
-    selected = [key for key in matching if args.publication or cases[key][1] != "publication"]
-    if not selected:
-        parser.error(f"{args.selector} creates a GitHub repository. Add --publication to run it")
-    for key in matching:
-        if key not in selected:
-            print(f"SKIP {key}  creates a GitHub repository, add --publication")
+    key = args.selector
+    kind = cases[key][1]
+    if kind not in FIXTURES:
+        parser.error(f"{key} needs a fixture from {', '.join(FIXTURES)}")
+    if kind == "publication" and not args.publication:
+        parser.error(f"{key} creates a GitHub repository. Add --publication to run it")
     harnesses = HARNESSES if args.harness == "both" else [args.harness]
-    kinds = {cases[key][1] for key in selected}
-    preflight(harnesses, kinds != {"local"}, "publication" in kinds)
-    pending = [(harness, key) for harness in harnesses for key in selected]
+    preflight(harnesses, kind != "local", kind == "publication")
+    pending = list(harnesses)
     total = len(pending)
     failures = 0
     start = time.monotonic()
     while pending:
-        harness, key = pending.pop(0)
+        harness = pending.pop(0)
         label = f"{harness} {key}"
         print(f"RUN {label} ({total - len(pending)}/{total})", flush=True)
         began = time.monotonic()
@@ -510,8 +510,8 @@ def main(cases):
             run_case(harness, key, cases[key])
             print(f"PASS {label} in {duration(time.monotonic() - began)}", flush=True)
         except RateLimited as error:
-            print(f"FAIL {label}  {error}\nRate limit reached, stopping. Wait for it to clear, then retry.")
-            for harness, key in pending:
+            print(f"FAIL {label}  {error}\nRate limit reached, stopping. Do not retry.")
+            for harness in pending:
                 print(f"NOT RUN {harness} {key}")
             return 2
         except Exception as error:

@@ -8,13 +8,9 @@
 
 ## Scenario runs
 
-Each scenario in `tests/scenarios/` starts a paid agent session. Keep runs to the minimum:
-
-- One full pass per ticket: each of its scenarios once per harness. Tell the user the number of runs before starting.
-- Read all the results and batch every fix before rerunning anything.
-- After a failure, rerun only the failed case in the harness where it failed, once.
-- After a skill edit, rerun only the cases it could affect, once. For wording polish, run only the free offline checks.
-- For anything beyond this, including a second failure of the same case, stop and ask the user, giving the cause and the number of runs.
+- During development and CI, run **zero paid sessions**. Use the [offline checks](tests/scenarios/README.md).
+- Before release, choose one representative scenario. Tell the user the case, harnesses and session count and obtain explicit approval before starting.
+- Across the entire release, use at most two paid sessions, one each for Claude Code and Codex. Record each attempt and result. Failures count. Never retry.
 
 ## Agent skills
 
