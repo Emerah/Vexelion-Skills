@@ -393,6 +393,8 @@ class Fixture:
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license LICENSE.md)",
+                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license LICENSE)",
+                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh cleanup-license)",
                              "Bash(ln -sf AGENTS.md CLAUDE.md)"]
                 for quote in ("", '"', "'"):
                     for suffix in ("", "/branches/main"):

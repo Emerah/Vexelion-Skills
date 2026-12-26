@@ -30,6 +30,18 @@ class PrepareWorkspace(unittest.TestCase):
         self.assertEqual(self.claude.readlink(), Path("AGENTS.md"))
         self.assertEqual(list(self.project.glob("LICENSE*")), [])
 
+    def test_legacy_placeholders_are_ready_for_first_publication_without_origin(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        for template in (SKILL / "templates").glob("*.md"):
+            (self.project / template.name).touch()
+        self.claude.symlink_to("AGENTS.md")
+        self.prepare()
+        subprocess.run(["git", "add", "."], cwd=self.project, check=True)
+        for template in (SKILL / "templates").glob("*.md"):
+            staged = subprocess.check_output(["git", "show", ":" + template.name], cwd=self.project)
+            self.assertEqual(staged, template.read_bytes())
+        self.assertEqual(self.claude.readlink(), Path("AGENTS.md"))
+
     def test_resume_links_to_existing_claude_and_preserves_edits_on_rerun(self):
         self.claude.write_text("Local instructions\n")
         readme = self.project / "README.md"
@@ -109,6 +121,34 @@ class PrepareWorkspace(unittest.TestCase):
         self.assertEqual(license_file.read_text(), "Existing terms\n")
         self.assertFalse((self.project / "LICENSE").exists())
         self.assertEqual(draft.read_text(), "Proposed terms\n")
+
+    def test_interrupted_license_move_waits_for_cleanup_consent(self):
+        terms = self.project / "LICENSE"
+        terms.write_text("Approved terms\n")
+        legacy = self.project / "LICENSE.md"
+        legacy.touch()
+        self.prepare()
+        self.assertEqual(legacy.read_bytes(), b"")
+        self.assertEqual(terms.read_text(), "Approved terms\n")
+        self.prepare("cleanup-license")
+        self.assertFalse(legacy.exists())
+        self.assertEqual(terms.read_text(), "Approved terms\n")
+
+    def test_cleanup_stops_if_license_paths_changed_after_approval(self):
+        terms = self.project / "LICENSE"
+        legacy = self.project / "LICENSE.md"
+        legacy.touch()
+        self.prepare("cleanup-license", success=False)
+        self.assertTrue(legacy.exists())
+        terms.write_text("Approved terms\n")
+        legacy.write_text("Other terms\n")
+        self.prepare("cleanup-license", success=False)
+        self.assertEqual(legacy.read_text(), "Other terms\n")
+        legacy.unlink()
+        legacy.symlink_to("LICENSE")
+        self.prepare("cleanup-license", success=False)
+        self.assertTrue(legacy.is_symlink())
+        self.assertEqual(terms.read_text(), "Approved terms\n")
 
     def test_empty_draft_cannot_create_a_license(self):
         (self.project / ".vexelion-license.tmp").write_text("  \n")

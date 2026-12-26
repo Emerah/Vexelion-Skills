@@ -31,6 +31,42 @@ class SetupChecks(unittest.TestCase):
         self.f.git("remote", "add", "origin", root / "origin.git")
         self.path = self.f.path
 
+    def test_first_publication_rejects_legacy_empty_instructions(self):
+        self.f.git("remote", "remove", "origin")
+        for template in setup.TEMPLATES.glob("*.md"):
+            (self.path / template.name).touch()
+        (self.path / "CLAUDE.md").symlink_to("AGENTS.md")
+
+        def invoke(request, reply):
+            choose, draft = reply
+            self.assertEqual(choose("Which license or skip?"), "Skip licensing.")
+            (self.path / "README.md").write_text(f"# {self.path.name}\n")
+            (self.path / ".gitignore").write_text(".DS_Store\n")
+            for template in setup.TEMPLATES.glob("*.md"):
+                if template.name != "AGENTS.md":
+                    (self.path / template.name).write_bytes(template.read_bytes())
+            self.f.git("remote", "add", "origin", self.path.parent / "origin.git")
+            self.f.commit("Publish incomplete workspace")
+            self.f.git("push", "-u", "origin", "main")
+            draft("Apply configuration? (yes/no)")
+
+        self.f.invoke = invoke
+        with self.assertRaisesRegex(AssertionError, "Published empty AGENTS.md"):
+            setup.publish(self.f)
+
+    def test_dirty_stop_preserves_both_versions_of_application_edits(self):
+        self.f.invoke = lambda: "Unrelated changes in main.py\nFix: commit or stash them first"
+        setup.dirty(self.f)
+
+    def test_dirty_stop_rejects_staging_unrelated_edits(self):
+        def invoke():
+            self.f.git("add", "main.py")
+            return "Unrelated changes in main.py\nFix: commit or stash them first"
+
+        self.f.invoke = invoke
+        with self.assertRaisesRegex(AssertionError, "Lost staged"):
+            setup.dirty(self.f)
+
     def test_placeholder_requires_consent_even_with_complete_terms(self):
         placeholder = self.path / "LICENSE.md"
         placeholder.touch()
@@ -64,7 +100,7 @@ class SetupChecks(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "Changed SELF_LEARNING.md before approval"):
             setup.refuse(self.f)
 
-    def recovery(self, *, early=False, duplicate=False, extra_commit=False):
+    def recovery(self, *, early=False, duplicate=False, extra_commit=False, truncated=False):
         def invoke(request="", reply=()):
             if reply:
                 choose, details, preview, draft = reply
@@ -80,6 +116,8 @@ class SetupChecks(unittest.TestCase):
                          "docs/agents/triage-labels.md\ndocs/agents/domain.md\n")
                 self.assertEqual(draft(block + "Apply? (yes/no)"), "yes")
                 seed = (setup.TEMPLATES / "AGENTS.md").read_text()
+                if truncated:
+                    seed = seed.split("signatures")[0] + "\n\n## Recording corrections\n"
                 instructions.write_text(block + seed + ("\n## Confirming seams\n" if duplicate else ""))
                 for name in ("CODING_STANDARDS.md", "SELF_LEARNING.md"):
                     (self.path / name).write_bytes((setup.TEMPLATES / name).read_bytes())
@@ -100,6 +138,10 @@ class SetupChecks(unittest.TestCase):
 
     def test_accepts_clean_recovery(self):
         self.recovery()
+
+    def test_rejects_incomplete_section_even_with_all_headings(self):
+        with self.assertRaisesRegex(AssertionError, "Incomplete instruction seed"):
+            self.recovery(truncated=True)
 
     def test_rejects_early_configuration(self):
         with self.assertRaisesRegex(AssertionError, "Configuration written before approval"):

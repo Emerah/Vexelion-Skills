@@ -32,13 +32,14 @@ Keep existing links intact. If they lead to separate targets, follow the refusal
 
 From the project root run `bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh` even if `origin` exists. It creates a missing `README.md` with the directory name as its heading and a missing `.gitignore` with `.DS_Store`. Preserve existing files and links, including dangling links. Stop on failure. Include new files in publication or the final sync.
 
-The helper also links the missing instruction name to the existing file. When both are absent it copies [AGENTS.md](templates/AGENTS.md) and links `CLAUDE.md` to it. Verify the result before continuing. Never create empty placeholders.
+The helper also links the missing instruction name to the existing file. When both are absent it copies [AGENTS.md](templates/AGENTS.md) and links `CLAUDE.md` to it. It fills zero-byte Living documents, including each empty instruction target, with their templates. Before first publication verify that every existing Living document and instruction target is populated. Stop if any remain empty. Never create empty placeholders.
 
 ### Optional license
 
 Before publication or configuration, stop if a leftover `.vexelion-license.tmp` needs review. Check the project root and metadata for governing terms, including LICENSE variants and COPYING. Ignore bundled dependencies' own licenses.
 
-- Existing terms or license links: preserve them in place and proceed to publication without adding another license.
+- Populated regular `LICENSE` beside a zero-byte regular `LICENSE.md` can indicate an interrupted move. Show that only the empty file would be removed and ask “Remove empty LICENSE.md? (yes/no)”. Only on yes run `bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh cleanup-license` and verify unchanged terms. On refusal keep both. Continue to publication without requesting another license.
+- Other existing terms or license links: preserve them in place and proceed to publication without adding another license.
 - No license or only a zero-byte regular `LICENSE.md` or `LICENSE`: ask which license and version to use or whether to **skip**. Wait for the reply. On skip leave all license paths untouched and continue to publication.
 
 Collect every missing detail, including copyright year and holder when required. Never infer terms or ownership. For MIT fill [the MIT template](templates/MIT.txt) verbatim. For other choices use the complete official text for the selected version. If unavailable, ask for the text or offer to skip. Show the complete filled terms and ask approval to create `LICENSE`. For a placeholder, name it and explicitly request its removal or replacement in that same question.
@@ -65,7 +66,7 @@ Wait for approval before writing or creating labels. If declined, leave the draf
 
 Read these templates relative to this skill. Copy their Markdown verbatim. Create missing documents with their full template content. Fill missing sections directly in missing, empty or generated-only files without another approval. For files with user content, collect the remaining additions below into one approval request after Matt's setup. Show the exact Markdown by path in the reply with the question, one numbered item per file. Wait before writing any of these additions. Apply only the user's selections and report declined items under **Skipped**. Continue to sync approved work even if all seeds are declined.
 
-- [AGENTS.md](templates/AGENTS.md) — insert only sections whose level-two headings are absent, in template order after the complete `## Agent skills` block. Match by heading alone, even when the body differs. Preserve each existing section verbatim.
+- [AGENTS.md](templates/AGENTS.md) — first check whether the file ends in an exact truncated template prefix, including a partial heading or body. Complete that prefix by appending only its missing suffix. For other sections match by level-two heading alone and preserve edited bodies verbatim. Insert absent sections in template order after the complete `## Agent skills` block.
 - [ARCHITECTURE.md](templates/ARCHITECTURE.md), [CODING_STANDARDS.md](templates/CODING_STANDARDS.md) and [SELF_LEARNING.md](templates/SELF_LEARNING.md) — keep existing headers, including edited ones. Complete an exact truncated template prefix by appending only its missing suffix. A title alone in a document with user content does not establish the entry format. Where the header is absent, offer to prepend the template and a blank line, preserving the original bytes underneath.
 
 Verify every accepted section appears once and the seed files match the templates wherever written.

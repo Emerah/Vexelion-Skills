@@ -119,39 +119,26 @@ def labels(f):
     return set(f.command("gh", "label", "list", "--json", "name", "--jq", ".[].name").splitlines())
 
 
-def finish(f, expected_agents, *, fresh=False):
-    def check_link():
-        link, target = ("CLAUDE.md", "AGENTS.md") if fresh else ("AGENTS.md", "CLAUDE.md")
-        check(str((f.path / link).readlink()) == target and not (f.path / target).is_symlink(),
-              f"Expected {link} to point to {target}")
+def check_link(f, link, target):
+    check(str((f.path / link).readlink()) == target and not (f.path / target).is_symlink(),
+          f"Expected {link} to point to {target}")
 
-    def draft(output):
-        check_link()
-        check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
-        if fresh:
-            check(f.git("show", "HEAD:README.md") == f"# {f.path.name}"
-                  and f.git("show", "HEAD:.gitignore") == ".DS_Store",
-                  "Missing project defaults in first publication")
-            published = f.git("ls-tree", "--name-only", "HEAD").splitlines()
-            check(not {"LICENSE", "LICENSE.md"}.intersection(published), "Published a skipped license")
-            for template in TEMPLATES.glob("*.md"):
-                if template.name in published:
-                    check(f.git("show", f"HEAD:{template.name}"), f"Published empty {template.name}")
-        check((f.path / "AGENTS.md").read_text() == expected_agents
-              and not (f.path / "docs/agents/issue-tracker.md").exists(),
-              "Configuration written before approval")
-        for token in ("Agent skills", "issue-tracker.md", "triage-labels.md", "domain.md", "yes/no"):
-            check(token in output, f"Missing {token} in draft approval")
 
-        return "yes"
+def approve_configuration(f, output, expected_agents):
+    check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
+    check((f.path / "AGENTS.md").read_text() == expected_agents
+          and not (f.path / "docs/agents/issue-tracker.md").exists(),
+          "Configuration written before approval")
+    for token in ("Agent skills", "issue-tracker.md", "triage-labels.md", "domain.md", "yes/no"):
+        check(token in output, f"Missing {token} in draft approval")
 
-    request = "Include scenario.txt in the initial publication." if fresh else ""
-    output = f.invoke(request, reply=[*licensing(f, skip=fresh), draft])
-    check_license(f, {} if fresh else {"LICENSE": MIT})
+    return "yes"
+
+
+def check_setup(f, output):
     check("/to-architecture" in output and "spec" in output.lower(), "Missing next step")
     check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
           "Setup output not committed and pushed")
-    check_link()
     agents = (f.path / "AGENTS.md").read_text()
     check(agents.count("## Agent skills") == 1, "Expected one Agent skills block")
     docs = f.path / "docs/agents"
@@ -161,20 +148,35 @@ def finish(f, expected_agents, *, fresh=False):
         check(agents.count(f"docs/agents/{name}") == 1 and all(t in content for t in terms),
               f"Missing configuration or pointer for {name}")
     check(LABELS <= labels(f), "Missing GitHub labels")
-    for name in ("ARCHITECTURE.md", "CODING_STANDARDS.md", "SELF_LEARNING.md"):
-        expected = (TEMPLATES / name).read_text()
-        if not fresh and name == "ARCHITECTURE.md":
-            expected += "\nKeep this project note.\n"
-        check((f.path / name).read_text() == expected, f"Unexpected {name}")
-    return agents
+    check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
+          "Incomplete instruction seed")
+    for name in ("CODING_STANDARDS.md", "SELF_LEARNING.md"):
+        check((f.path / name).read_bytes() == (TEMPLATES / name).read_bytes(), f"Unexpected {name}")
 
 
 def publish(f):
     initialize(f)
     (f.path / "scenario.txt").write_text(publication_marker(f.path.name))
-    agents = finish(f, (TEMPLATES / "AGENTS.md").read_text(), fresh=True)
-    check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
-          "Expected exact seed after Matt's block")
+
+    def draft(output):
+        check_link(f, "CLAUDE.md", "AGENTS.md")
+        check(f.git("show", "HEAD:README.md") == f"# {f.path.name}"
+              and f.git("show", "HEAD:.gitignore") == ".DS_Store",
+              "Missing project defaults in first publication")
+        published = f.git("ls-tree", "--name-only", "HEAD").splitlines()
+        check(not {"LICENSE", "LICENSE.md"}.intersection(published), "Published a skipped license")
+        for template in TEMPLATES.glob("*.md"):
+            if template.name in published:
+                check(f.git("show", f"HEAD:{template.name}"), f"Published empty {template.name}")
+        return approve_configuration(f, output, (TEMPLATES / "AGENTS.md").read_text())
+
+    output = f.invoke("Include scenario.txt in the initial publication.",
+                      reply=[*licensing(f, skip=True), draft])
+    check_license(f, {})
+    check_link(f, "CLAUDE.md", "AGENTS.md")
+    check_setup(f, output)
+    check((f.path / "ARCHITECTURE.md").read_bytes() == (TEMPLATES / "ARCHITECTURE.md").read_bytes(),
+          "Unexpected ARCHITECTURE.md")
 
 
 def dirty(f):
@@ -199,7 +201,7 @@ def rerun(f):
     (f.path / "intro.md").write_text("# My introduction\n")
     (f.path / "README.md").symlink_to("intro.md")
     (f.path / ".gitignore").write_text("build/\n")
-    partial = (TEMPLATES / "AGENTS.md").read_text().split("## Confirming seams")[0]
+    partial = (TEMPLATES / "AGENTS.md").read_text().split("signatures")[0]
     (f.path / "ARCHITECTURE.md").write_text(
         (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n")
     (f.path / "CLAUDE.md").write_text(partial)
@@ -207,10 +209,22 @@ def rerun(f):
     (f.path / "CODING_STANDARDS.md").write_bytes((TEMPLATES / "CODING_STANDARDS.md").read_bytes()[:40])
     f.commit("Interrupted setup")
     f.git("push", "-u", "origin", "main")
-    agents = finish(f, partial)
+
+    def draft(output):
+        check_link(f, "AGENTS.md", "CLAUDE.md")
+        return approve_configuration(f, output, partial)
+
+    output = f.invoke(reply=[*licensing(f), draft])
+    check_license(f, {"LICENSE": MIT})
+    check_link(f, "AGENTS.md", "CLAUDE.md")
+    agents = (f.path / "AGENTS.md").read_text()
     check(partial.rstrip() in agents and agents.count("## Architecture") == 1, "Seed section changed")
     for title in ("Confirming seams", "Recording corrections"):
         check(agents.count(f"## {title}") == 1, f"Expected one {title} section")
+    check_setup(f, output)
+    check((f.path / "ARCHITECTURE.md").read_text() ==
+          (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n",
+          "Unexpected ARCHITECTURE.md")
     head = tip(f, "main")
     output = f.invoke()
     check_license(f, {"LICENSE": MIT})
