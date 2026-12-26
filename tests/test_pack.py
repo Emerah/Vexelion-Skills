@@ -40,7 +40,7 @@ class SkillPack(unittest.TestCase):
         self.assertTrue(description.strip())
         self.assertEqual(codex["interface"]["short_description"], description)
 
-        implicit = name == "to-github"
+        implicit = name in {"record-corrections", "to-github", "to-pr"}
         self.assertIs(codex["policy"]["allow_implicit_invocation"], implicit)
         if implicit:
             self.assertNotIn("disable-model-invocation", skill)

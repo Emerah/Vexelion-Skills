@@ -1,7 +1,6 @@
 ---
 name: to-pr
-description: Push the current branch and open a pull request or link the existing one.
-disable-model-invocation: true
+description: Push the current branch and open a pull request or link the existing one. Use only when the user explicitly asks to create or open a PR.
 ---
 
 Publish only committed work. Never stage or commit changes. Stop on command failure and report the failed command.

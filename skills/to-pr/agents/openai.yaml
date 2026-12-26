@@ -1,5 +1,5 @@
 interface:
   display_name: "To PR"
-  short_description: "Push the current branch and open a pull request or link the existing one."
+  short_description: "Push the current branch and open a pull request or link the existing one. Use only when the user explicitly asks to create or open a PR."
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true
