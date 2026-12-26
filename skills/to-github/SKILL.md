@@ -44,7 +44,7 @@ If the helper or Python is missing, or the output isn't the JSON above, stop the
 
 ## Closing report
 
-Link the GitHub branch from `url`. Take **Done** from `done`, or say the branch was already in sync if it is absent. Name any `hook_changes`, which are files that commit hooks altered. After first publication (`operation` is `publish`) suggest `/setup-matt-pocock-skills` to configure the project. After syncing a feature branch suggest `/to-pr` for review. Return control to a calling skill. Never run the suggestion automatically.
+Link the GitHub branch from `url`. Take **Done** from `done`, or say the branch was already in sync if it is absent. Name any `hook_changes`, which are files that commit hooks altered, and pass on any `notes`. After first publication (`operation` is `publish`) suggest `/setup-matt-pocock-skills` to configure the project. After syncing a feature branch suggest `/to-pr` for review. Return control to a calling skill. Never run the suggestion automatically.
 
 End with these lines, leaving out any that are empty: **Done**: <what changed, with links> / **Skipped**: <what was left out, and why> / **Next**: `/<skill>`: <one-line reason>.
 

@@ -370,6 +370,7 @@ class Transfer:
         self.done = []
         self.remaining = []
         self.hook_changes = []
+        self.notes = []
 
     def finish(self, step, description):
         self.remaining.remove(step)
@@ -473,6 +474,12 @@ class Transfer:
             self.created = True
         if not self.head and not self.paths:
             raise Stop("There is nothing to publish.", "Add a file, then run /to-github again.")
+        try:  # Opening for update changes nothing. A sandbox can make this file read-only.
+            git_path("config").open("r+b").close()
+        except OSError:
+            raise Stop("Git's configuration file is not writable, so origin can't be added.",
+                       "Allow writes to .git/config, for example by running outside the sandbox, "
+                       "then run /to-github again.")
         self.remaining = ["create repository", "add origin", "push", "verify remote branch"]
         if self.created:
             self.remaining.remove("create repository")
@@ -666,8 +673,19 @@ class Transfer:
             if result.returncode:
                 self.explain_rejection(result)
             self.finish("push", f"Pushed {self.head[:7]} to {self.branch}")
-        git("config", "--local", f"branch.{self.branch}.remote", "origin")
-        git("config", "--local", f"branch.{self.branch}.merge", self.ref)
+        self.track()
+
+    def track(self):
+        """Set the upstream branch. The transfer stands without it, so a failure is only noted."""
+        for key, value in ((f"branch.{self.branch}.remote", "origin"), (f"branch.{self.branch}.merge", self.ref)):
+            def saved():
+                return attempt("git", "config", "--local", "--get", key).stdout.strip() == value
+
+            if not saved():
+                attempt("git", "config", "--local", key, value)
+                if not saved():
+                    self.notes.append(f"Upstream tracking was not saved. Run `git branch -u origin/{self.branch}`.")
+                    return
 
     def explain_rejection(self, result):
         detail = safe(result.stderr.strip())[-600:]
@@ -691,8 +709,8 @@ class Transfer:
             raise Stop(f"{self.branch} on GitHub does not match HEAD after the transfer.",
                        "Run /to-github again to compare both sides.")
         self.remaining.remove("verify remote branch")
-        if self.publishing:
-            git("config", "--local", "--unset-all", MARKER)
+        if self.publishing:  # A leftover marker is harmless once origin exists.
+            attempt("git", "config", "--local", "--unset-all", MARKER)
 
     def execute(self):
         self.check_local()
@@ -715,7 +733,7 @@ class Transfer:
         return {"operation": self.operation(), "repository": self.name,
                 "visibility": self.visibility, "branch": self.branch, "head": self.head,
                 "url": f"https://github.com/{self.name}/tree/{quote(self.branch)}",
-                "hook_changes": listing(self.hook_changes, 100)}
+                "hook_changes": listing(self.hook_changes, 100), "notes": self.notes}
 
 
 def report(status, code, **fields):
