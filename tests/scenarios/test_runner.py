@@ -17,6 +17,15 @@ import to_pr
 
 
 class RunnerTests(unittest.TestCase):
+    def test_fresh_setup_starts_before_first_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = runner.Fixture(Path(tmp), "codex", setup_workspace.SKILL,
+                               setup_workspace.DEPENDENCIES, "owner/fresh", publish=True)
+            setup_workspace.initialize(f)
+            self.assertEqual(f.git("rev-list", "--all"), "")
+            self.assertEqual({path.name for path in f.path.iterdir()},
+                             {".git", ".agents", ".claude", "skills-lock.json"})
+
     def test_preview_accepts_list_punctuation_but_requires_complete_guidance(self):
         header = (setup_workspace.TEMPLATES / "SELF_LEARNING.md").read_text()
         preview = header.replace("process, sandboxing", "process and sandboxing")
@@ -31,54 +40,57 @@ class RunnerTests(unittest.TestCase):
             code = runner.main(cases)
         return code, output.getvalue(), preflight
 
+    def test_paid_release_requires_opt_in_and_one_exact_case(self):
+        cases = {"a/one": (None, "local", ()), "a/two": (None, "local", ())}
+        for argv in ([], ["a/one"], ["--paid", "a/one"], ["--paid-release"],
+                     ["--paid-release", "a"], ["--paid-release", "a/one", "a/two"]):
+            with self.subTest(argv=argv), patch("runner.run_case") as dispatch, \
+                    redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    self.main(cases, "--harness", "both", *argv)
+                dispatch.assert_not_called()
+
     def test_missing_scope_stops_before_setup(self):
         for kind, flags, missing in (("workspace", [], "repo"),
                                      ("publication", ["--publication"], "delete_repo")):
             scopes = "gist" if kind == "workspace" else "repo"
             with self.subTest(kind=kind), \
                     patch("runner.run", return_value=f"X-OAuth-Scopes: {scopes}\nowner"), \
-                    patch("sys.argv", ["run.py", "--harness", "codex", *flags]), \
+                    patch("sys.argv", ["run.py", "example/test", "--paid-release", "--harness", "codex", *flags]), \
                     patch("shutil.which", return_value="/bin/tool"):
                 with self.assertRaisesRegex(SystemExit, f"Missing GitHub scopes {missing}\\."):
                     runner.main({"example/test": (None, kind, ())})
 
     def test_publication_needs_the_flag(self):
         cases = {"a/publish": (None, "publication", ()), "a/sync": (None, "workspace", ())}
-        for argv, expected in (([], ["a/sync"]), (["a"], ["a/sync"]),
-                               (["--publication"], ["a/publish", "a/sync"])):
-            with self.subTest(argv=argv), patch("runner.run_case") as run_case:
-                code, output, preflight = self.main(cases, "--harness", "codex", *argv)
-                self.assertEqual([call.args[1] for call in run_case.call_args_list], expected)
-                self.assertEqual("SKIP a/publish" in output, "a/publish" not in expected)
-                self.assertEqual(preflight.call_args.args[2], "a/publish" in expected)
-                self.assertEqual(code, 0)
-        with redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
-            self.main(cases, "a/publish")
+        flags = ["--paid-release", "--harness", "codex"]
+        with redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit), patch("runner.run_case"):
+            self.main(cases, "a/publish", *flags)
         self.assertIn("--publication", error.getvalue())
+        with patch("runner.run_case") as dispatch:
+            code, _, preflight = self.main(cases, "a/publish", *flags, "--publication")
+            dispatch.assert_called_once_with("codex", "a/publish", cases["a/publish"])
+            preflight.assert_called_once_with(["codex"], True, True)
+            self.assertEqual(code, 0)
 
     def test_rate_limit_stops_the_run(self):
-        ran = []
-
-        def scenario(name, error=None, transcript=""):
-            def body(fixture):
-                ran.append(name)
+        def scenario(fixture):
+            ran.append(fixture.harness)
+            if fixture.harness == "claude":
                 fixture.transcript = transcript
-                if error:
-                    raise error
-            return body
+                raise error
 
         limit = "You have exceeded a secondary rate limit"
         for label, error, transcript, stops in (
                 ("runner call", runner.RateLimited(limit), "", True),
                 ("reported by the agent", AssertionError("no repo"), limit, True),
                 ("ordinary failure", AssertionError("no repo"), '{"type":"rate_limit_event"}', False)):
-            ran.clear()
-            cases = {"to-pr/one": (scenario("one", error, transcript), "local", ("pr",)),
-                     "to-pr/two": (scenario("two"), "local", ("pr",))}
+            ran = []
+            cases = {"to-pr/one": (scenario, "local", ("pr",))}
             with self.subTest(label):
-                code, output, _ = self.main(cases, "--harness", "codex")
-                self.assertEqual(ran, ["one"] if stops else ["one", "two"])
-                self.assertEqual("NOT RUN codex to-pr/two" in output, stops)
+                code, output, _ = self.main(cases, "to-pr/one", "--paid-release", "--harness", "both")
+                self.assertEqual(ran, ["claude"] if stops else ["claude", "codex"])
+                self.assertEqual("NOT RUN codex to-pr/one" in output, stops)
                 self.assertEqual(code, 2 if stops else 1)
 
     def test_github_rate_limit_errors_are_recognized(self):
@@ -264,6 +276,29 @@ class RunnerTests(unittest.TestCase):
                         self.assertEqual(output, expected[-1])
                     self.assertEqual(observed, ["Apply? (yes/no)", *expected[:-1]])
                     self.assertEqual(sent, expected)
+
+    def test_second_skill_request_resumes_the_same_session(self):
+        for harness in runner.HARNESSES:
+            with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp, \
+                    patch("runner.run_agent") as agent:
+                root = Path(tmp)
+                fixture = runner.Fixture(root, harness, "to-github", (), None)
+                if harness == "claude":
+                    agent.return_value = json.dumps(dict(type="result", result="Done"))
+                else:
+                    agent.return_value = json.dumps(dict(type="thread.started", thread_id="first"))
+                    (root / "result").write_text("Done")
+                fixture.invoke()
+                fixture.invoke("Sync again.")
+                first, second = (call.args for call in agent.call_args_list)
+                if harness == "claude":
+                    session = first[first.index("--session-id") + 1]
+                    self.assertIn("--resume", second)
+                    self.assertEqual(second[second.index("--resume") + 1], session)
+                else:
+                    self.assertIn("resume", second)
+                    self.assertEqual(second[-2], "first")
+                self.assertIn("Sync again.", second[-1])
 
     def test_empty_reply_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

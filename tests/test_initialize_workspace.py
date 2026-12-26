@@ -25,7 +25,7 @@ class InitializeWorkspace(unittest.TestCase):
         self.bin.mkdir()
         self.log = root / "calls"
         self.log.touch()
-        for tool in ("node", "ln", "mktemp", "rm"):
+        for tool in ("node", "mktemp", "rm"):
             (self.bin / tool).symlink_to(shutil.which(tool))
         self.stub("gh", """
 [[ $1 == auth && $2 == status && $AUTH == ok ]] || exit 1
@@ -64,10 +64,17 @@ JS
         env = dict(os.environ, PATH=str(self.bin), LOG=str(self.log), AUTH="ok",
                    SCOPES="'gist', 'repo', 'workflow'", REVISION="first", FAIL="")
         env.update(overrides)
+        defaults = [self.project / name for name in ("README.md", ".gitignore", "AGENTS.md",
+                                                    "LICENSE", "LICENSE.md",
+                                                    "CLAUDE.md", "ARCHITECTURE.md",
+                                                    "CODING_STANDARDS.md", "SELF_LEARNING.md")]
+        absent = [path for path in defaults if not os.path.lexists(path)]
         result = subprocess.run(["/bin/bash"], input=SCRIPT.read_text(), text=True,
                                 cwd=self.project, env=env, capture_output=True, timeout=15)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode == 0, success, output)
+        for path in absent:
+            self.assertFalse(os.path.lexists(path), f"Installer created {path.name}")
         if success:
             self.assertTrue(result.stdout.strip().endswith("/" + SETUP), output)
         else:
@@ -83,31 +90,30 @@ JS
             f"npx --yes skills add mattpocock/skills --skill {' '.join(MATT)} {flags}",
             f"npx --yes skills add Emerah/Vexelion-Skills --skill * {flags}",
         ])
-        for name in ("LICENSE", "AGENTS", "ARCHITECTURE", "CODING_STANDARDS", "SELF_LEARNING"):
-            self.assertEqual((self.project / f"{name}.md").read_bytes(), b"")
-        self.assertEqual((self.project / ".gitignore").read_text(), ".DS_Store\n")
-        self.assertEqual((self.project / "README.md").read_text(), "# My Project\n")
-        self.assertEqual(os.readlink(self.project / "CLAUDE.md"), "AGENTS.md")
+        skills = json.loads((self.project / "skills-lock.json").read_text())["skills"]
+        self.assertEqual(skills["tdd"]["source"], "mattpocock/skills")
+        self.assertEqual(skills[SETUP]["source"], "Emerah/Vexelion-Skills")
         for name in ("tdd", SETUP):
             link = self.project / ".claude/skills" / name
             self.assertTrue(link.is_symlink())
             self.assertEqual((link / "SKILL.md").read_text(), "installed")
 
     def test_existing_files_and_git_worktree(self):
-        names = [".git", ".gitignore", "README.md", "LICENSE.md", "ARCHITECTURE.md",
+        names = [".git", ".gitignore", "README.md", "LICENSE", "LICENSE.md", "ARCHITECTURE.md",
                  "CODING_STANDARDS.md", "SELF_LEARNING.md", "AGENTS.md", "CLAUDE.md"]
         for name in names:
             (self.project / name).write_text(name)
-        output = self.initialize()
+        self.initialize()
         for name in names:
             self.assertEqual((self.project / name).read_text(), name)
-        self.assertIn("AGENTS.md", output)
-        self.assertIn("CLAUDE.md", output)
         self.assertNotIn("git ", self.log.read_text())
 
     def test_single_guide(self):
         for real, link in [("CLAUDE.md", "AGENTS.md"), ("AGENTS.md", "CLAUDE.md")]:
             (self.project / real).write_text("mine")
+            self.initialize()
+            self.assertEqual((self.project / real).read_text(), "mine")
+            (self.project / link).symlink_to(real)
             self.initialize()
             self.assertEqual(os.readlink(self.project / link), real)
             self.assertEqual((self.project / link).read_text(), "mine")
@@ -147,6 +153,17 @@ JS
     def test_failed_install_stops(self):
         self.initialize(False, FAIL="mattpocock/skills")
         self.assertNotIn("Emerah/", self.log.read_text())
+        self.initialize()
+
+    def test_license_link_survives_failure_and_retry(self):
+        terms = self.project / "LICENSE.md"
+        terms.write_text("Existing terms")
+        link = self.project / "LICENSE"
+        link.symlink_to(terms.name)
+        for failure in ("Emerah/Vexelion-Skills", ""):
+            self.initialize(success=not failure, FAIL=failure)
+            self.assertEqual(os.readlink(link), terms.name)
+            self.assertEqual(terms.read_text(), "Existing terms")
 
     def test_incomplete_pack_stops(self):
         output = self.initialize(False, SKIP="Emerah/Vexelion-Skills")

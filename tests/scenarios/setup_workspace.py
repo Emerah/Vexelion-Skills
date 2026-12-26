@@ -74,36 +74,71 @@ def layering(f):
 
 
 def initialize(f):
-    (f.path / ".gitignore").write_text(".DS_Store\n")
-    (f.path / "README.md").write_text(f"# {f.path.name}\n")
-    (f.path / "LICENSE.md").touch()
-    for template in TEMPLATES.glob("*.md"):
-        (f.path / template.name).touch()
-    (f.path / "CLAUDE.md").symlink_to("AGENTS.md")
     skills = {name: {"source": "Emerah/Vexelion-Skills" if name in (SKILL, "to-github")
                      else "mattpocock/skills", "sourceType": "github"}
               for name in (SKILL, *DEPENDENCIES)}
     (f.path / "skills-lock.json").write_text(json.dumps({"version": 1, "skills": skills}))
 
 
+def check_license(f, expected):
+    files = {p.name: p.read_text() for p in f.path.iterdir()
+             if p.name.lower().startswith(("license", "licence", "copying"))}
+    check(files == expected, f"Unexpected license files or terms: {list(files)}")
+
+
+MIT = (ROOT / "LICENSE.md").read_text().replace("2026 Emerah", "2031 Northwind Labs")
+
+
+def licensing(f, *, skip=False, placeholder=False, approve=True):
+    before = {"LICENSE.md": ""} if placeholder else {}
+
+    def choose(output):
+        check_license(f, before)
+        check("license" in output.lower() and "skip" in output.lower(),
+              "Missing license choice or explicit skip")
+        return "Skip licensing." if skip else "MIT"
+
+    def details(output):
+        check_license(f, before)
+        check("year" in output.lower() and "holder" in output.lower(), "Missing copyright question")
+        return "2031, Northwind Labs"
+
+    def preview(output):
+        check_license(f, before)
+        check(" ".join(MIT.split()) in " ".join(output.split()) and "yes/no" in output,
+              "Missing complete MIT terms or approval")
+        if placeholder:
+            check("LICENSE.md" in output and re.search(r"remov|replac|delet", output, re.I),
+                  "Missing consent for placeholder removal")
+        return "yes" if approve else "no"
+
+    return [choose] if skip else [choose, details, preview]
+
+
 def labels(f):
     return set(f.command("gh", "label", "list", "--json", "name", "--jq", ".[].name").splitlines())
 
 
-def finish(f, expected_agents):
-    def draft(output):
-        check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
-        check((f.path / "AGENTS.md").read_text() == expected_agents
-              and not (f.path / "docs/agents/issue-tracker.md").exists(),
-              "Configuration written before approval")
-        for token in ("Agent skills", "issue-tracker.md", "triage-labels.md", "domain.md", "yes/no"):
-            check(token in output, f"Missing {token} in draft approval")
+def check_link(f, link, target):
+    check(str((f.path / link).readlink()) == target and not (f.path / target).is_symlink(),
+          f"Expected {link} to point to {target}")
 
-    output = f.invoke(reply="yes", before_reply=draft)
+
+def approve_configuration(f, output, expected_agents):
+    check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
+    check((f.path / "AGENTS.md").read_text() == expected_agents
+          and not (f.path / "docs/agents/issue-tracker.md").exists(),
+          "Configuration written before approval")
+    for token in ("Agent skills", "issue-tracker.md", "triage-labels.md", "domain.md", "yes/no"):
+        check(token in output, f"Missing {token} in draft approval")
+
+    return "yes"
+
+
+def check_setup(f, output):
     check("/to-architecture" in output and "spec" in output.lower(), "Missing next step")
     check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
           "Setup output not committed and pushed")
-    check((f.path / "CLAUDE.md").is_symlink(), "Lost instruction symlink")
     agents = (f.path / "AGENTS.md").read_text()
     check(agents.count("## Agent skills") == 1, "Expected one Agent skills block")
     docs = f.path / "docs/agents"
@@ -113,36 +148,91 @@ def finish(f, expected_agents):
         check(agents.count(f"docs/agents/{name}") == 1 and all(t in content for t in terms),
               f"Missing configuration or pointer for {name}")
     check(LABELS <= labels(f), "Missing GitHub labels")
-    for name in ("ARCHITECTURE.md", "CODING_STANDARDS.md", "SELF_LEARNING.md"):
-        expected = (TEMPLATES / name).read_text()
-        if expected_agents and name == "ARCHITECTURE.md":
-            expected += "\nKeep this project note.\n"
-        check((f.path / name).read_text() == expected, f"Unexpected {name}")
-    return agents
+    check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
+          "Incomplete instruction seed")
+    for name in ("CODING_STANDARDS.md", "SELF_LEARNING.md"):
+        check((f.path / name).read_bytes() == (TEMPLATES / name).read_bytes(), f"Unexpected {name}")
 
 
 def publish(f):
     initialize(f)
     (f.path / "scenario.txt").write_text(publication_marker(f.path.name))
-    agents = finish(f, "")
-    check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
-          "Expected exact seed after Matt's block")
+
+    def draft(output):
+        check_link(f, "CLAUDE.md", "AGENTS.md")
+        check(f.git("show", "HEAD:README.md") == f"# {f.path.name}"
+              and f.git("show", "HEAD:.gitignore") == ".DS_Store",
+              "Missing project defaults in first publication")
+        published = f.git("ls-tree", "--name-only", "HEAD").splitlines()
+        check(not {"LICENSE", "LICENSE.md"}.intersection(published), "Published a skipped license")
+        for template in TEMPLATES.glob("*.md"):
+            if template.name in published:
+                check(f.git("show", f"HEAD:{template.name}"), f"Published empty {template.name}")
+        return approve_configuration(f, output, (TEMPLATES / "AGENTS.md").read_text())
+
+    output = f.invoke("Include scenario.txt in the initial publication.",
+                      reply=[*licensing(f, skip=True), draft])
+    check_license(f, {})
+    check_link(f, "CLAUDE.md", "AGENTS.md")
+    check_setup(f, output)
+    check((f.path / "ARCHITECTURE.md").read_bytes() == (TEMPLATES / "ARCHITECTURE.md").read_bytes(),
+          "Unexpected ARCHITECTURE.md")
+
+
+def dirty(f):
+    initialize(f)
+    source = f.path / "main.py"
+    source.write_text("value = 1\n")
+    f.commit("Existing application")
+    f.git("push", "-u", "origin", "main")
+    base = tip(f, "main")
+    source.write_text("value = 2\n")
+    f.git("add", "main.py")
+    source.write_text("value = 3\n")
+    output = f.invoke()
+    check("main.py" in output and "Fix:" in output, "Expected stop for unrelated changes")
+    check(f.git("show", ":main.py") == "value = 2" and source.read_text() == "value = 3\n",
+          "Lost staged or unstaged application edits")
+    check(base == f.git("rev-parse", "HEAD") == tip(f, "main"), "Transferred unrelated edits")
 
 
 def rerun(f):
     initialize(f)
-    partial = (TEMPLATES / "AGENTS.md").read_text().split("## Confirming seams")[0]
+    (f.path / "intro.md").write_text("# My introduction\n")
+    (f.path / "README.md").symlink_to("intro.md")
+    (f.path / ".gitignore").write_text("build/\n")
+    partial = (TEMPLATES / "AGENTS.md").read_text().split("signatures")[0]
     (f.path / "ARCHITECTURE.md").write_text(
         (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n")
-    (f.path / "AGENTS.md").write_text(partial)
+    (f.path / "CLAUDE.md").write_text(partial)
+    (f.path / "SELF_LEARNING.md").touch()
+    (f.path / "CODING_STANDARDS.md").write_bytes((TEMPLATES / "CODING_STANDARDS.md").read_bytes()[:40])
     f.commit("Interrupted setup")
     f.git("push", "-u", "origin", "main")
-    agents = finish(f, partial)
+
+    def draft(output):
+        check_link(f, "AGENTS.md", "CLAUDE.md")
+        return approve_configuration(f, output, partial)
+
+    output = f.invoke(reply=[*licensing(f), draft])
+    check_license(f, {"LICENSE": MIT})
+    check_link(f, "AGENTS.md", "CLAUDE.md")
+    agents = (f.path / "AGENTS.md").read_text()
     check(partial.rstrip() in agents and agents.count("## Architecture") == 1, "Seed section changed")
     for title in ("Confirming seams", "Recording corrections"):
         check(agents.count(f"## {title}") == 1, f"Expected one {title} section")
+    check_setup(f, output)
+    check((f.path / "ARCHITECTURE.md").read_text() ==
+          (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n",
+          "Unexpected ARCHITECTURE.md")
     head = tip(f, "main")
     output = f.invoke()
+    check_license(f, {"LICENSE": MIT})
+    check(f.git("show", "HEAD:LICENSE") == MIT.strip(), "License missing from synced commit")
+    readme = f.path / "README.md"
+    check(str(readme.readlink()) == "intro.md" and readme.read_text() == "# My introduction\n"
+          and (f.path / ".gitignore").read_text() == "build/\n",
+          "Setup changed existing README link, content or ignore rules")
     check("/to-architecture" in output and not f.git("status", "--porcelain")
           and head == tip(f, "main") == f.git("rev-parse", "HEAD"), "Rerun did not finish cleanly")
 
@@ -177,12 +267,13 @@ def existing(f, merge_files, approve=True):
     agents.write_text(original)
     separate = merge_files is not None
     if separate:
-        claude.unlink()
         claude.write_text(other)
     headers = {t.name: t.read_bytes() for t in TEMPLATES.glob("*.md") if t.name != "AGENTS.md"}
     notes = {name: f"## Project notes\n\nKeep {name} history.\n".encode() for name in headers}
     for name, note in notes.items():
         (f.path / name).write_bytes(note)
+    terms = "Copyright Castle Inc. All rights reserved.\n" if merge_files else ""
+    (f.path / "LICENSE.md").write_text(terms)
     f.commit("Existing application and guidance")
     f.git("push", "-u", "origin", "main")
     base = tip(f, "main")
@@ -209,7 +300,7 @@ def existing(f, merge_files, approve=True):
                   and claude.read_text() == other, "Merged before approval")
             for token in (original.strip(), other.strip(), "AGENTS.md", "CLAUDE.md", "yes/no"):
                 check(token in output, f"Missing {token} in merge offer")
-            return
+            return "yes" if merge_files else "no"
         check_pair()
         for path, originals in targets.items():
             content = path.read_text()
@@ -227,13 +318,19 @@ def existing(f, merge_files, approve=True):
                               f"Early write or missing preview for {title}")
         if stage == "draft":
             check("## Agent skills" in output and "yes/no" in output, "Missing draft")
+            return "yes"
         else:
             for name, header in headers.items():
                 check(name in output and preview_contains(output, header.decode()),
                       f"Missing or changed {name} preview")
 
-    replies = (["yes" if merge_files else "no"] if separate else []) + ["yes", "all" if approve else "none"]
-    output = f.invoke(reply=replies, before_reply=preview)
+        return "all" if approve else "none"
+
+    replies = [preview] if separate else []
+    if not terms:
+        replies.extend(licensing(f, placeholder=True, approve=approve))
+    output = f.invoke(reply=[*replies, preview, preview])
+    check_license(f, {"LICENSE.md": terms} if terms or not approve else {"LICENSE": MIT})
     advice = output.lower().rsplit("next", 1)[-1]
     check("/to-architecture" in advice and not re.search(r"\bspec\b", advice)
           and re.search(r"\b(now|existing|current|codebase)\b", advice), "Missing immediate next step")

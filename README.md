@@ -22,7 +22,7 @@ See the [releases](https://github.com/Emerah/Vexelion-Skills/releases) for what 
 curl -fsSL https://raw.githubusercontent.com/Emerah/Vexelion-Skills/main/initialize-workspace.sh | bash
 ```
 
-The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git if needed, creates missing files, and pins the installed skills in `skills-lock.json`. It makes no commit.
+The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git if needed, installs both packs, and pins the installed skills in `skills-lock.json`. You can stop here and use the skills. Installation leaves project documents and links untouched and makes no commit.
 
 **2. In Claude Code or Codex**, open the same directory and run this command.
 
@@ -30,7 +30,13 @@ The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git
 /setup-vexelion-workspace
 ```
 
-This publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds four project documents (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
+Setup creates a missing `README.md` with the project directory name and a missing `.gitignore` with `.DS_Store`. It preserves existing files and links at both paths. It publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds four project documents (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
+
+Setup links `CLAUDE.md` to `AGENTS.md` by default. If only one exists, setup links the missing name to it. With two independent files, you can review a merge or keep both. Setup asks before adding to your guidance.
+
+If your project has no license, choose one during setup or skip licensing. Setup asks for the required details and your approval before writing the full terms to `LICENSE`. It preserves existing licenses and asks before replacing an empty placeholder left by an older installer.
+
+To resume interrupted setup, run `/setup-vexelion-workspace` again. It fills gaps in generated guidance and checks GitHub for completed work. Commit or stash unrelated changes before syncing. If an earlier installation left empty documents, setup can fill them too. Follow the update instructions below if you still have an older setup skill.
 
 ## Update
 
@@ -49,7 +55,7 @@ Use these skills in any order that fits your work.
 
 | Skill | Purpose |
 | --- | --- |
-| `/setup-vexelion-workspace` | Publish the workspace, configure Matt's skills and create the initial project guidance. |
+| `/setup-vexelion-workspace` | Prepare project files, offer a license choice, publish, configure Matt's skills and sync project guidance. |
 | `/to-github` | Publish a repository to GitHub or pull and push the current branch. |
 | `/to-architecture` | Map domains, layers and dependencies from an accepted spec or existing code. |
 | `/to-milestones` | Group a spec's tickets into ordered milestones with verifiable outcomes. |

@@ -39,31 +39,6 @@ preflight() {
     return "$failed"
 }
 
-missing() {
-    [[ ! -e $1 && ! -L $1 ]]
-}
-
-scaffold() {
-    local file
-    if missing .git; then
-        git init -b main
-    fi
-    if missing .gitignore; then printf '.DS_Store\n' > .gitignore; fi
-    if missing README.md; then printf '# %s\n' "${PWD##*/}" > README.md; fi
-    for file in LICENSE.md ARCHITECTURE.md CODING_STANDARDS.md SELF_LEARNING.md; do
-        if missing "$file"; then : > "$file"; fi
-    done
-
-    if missing CLAUDE.md; then
-        if missing AGENTS.md; then : > AGENTS.md; fi
-        ln -s AGENTS.md CLAUDE.md
-    elif missing AGENTS.md; then
-        ln -s CLAUDE.md AGENTS.md
-    elif [[ ! -L AGENTS.md && ! -L CLAUDE.md ]]; then
-        echo "Both AGENTS.md and CLAUDE.md exist. Leaving both files unchanged."
-    fi
-}
-
 install_skills() (
     matt=(
         code-review codebase-design diagnosing-bugs domain-modeling grill-me
@@ -120,7 +95,7 @@ JS
 
 main() {
     preflight >&2
-    scaffold
+    if [[ ! -e .git && ! -L .git ]]; then git init -b main; fi
     install_skills
     echo "Next step: /setup-vexelion-workspace"
 }

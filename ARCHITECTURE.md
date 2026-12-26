@@ -9,10 +9,12 @@ The [README](README.md) covers requirements, installation and the skills in the 
 ## Codemap
 
 - **Initiation.** [The installer](initialize-workspace.sh)
-  checks tools, scaffolds files and installs skills.
+  checks prerequisites, initializes Git if needed and installs and pins both packs.
   [Workspace setup](skills/setup-vexelion-workspace/SKILL.md)
-  coordinates publication, configuration and
-  [document seeds](skills/setup-vexelion-workspace/templates/).
+  inventories existing files and links, prepares the README, Git ignore rules
+  and agent instructions, and offers an optional `LICENSE`.
+  It coordinates publication, configuration, [document seeds](skills/setup-vexelion-workspace/templates/)
+  and final sync. Reruns use project files, Git and GitHub to resume incomplete work.
 
 - **Living documents.**
   [Architecture mapping](skills/to-architecture/SKILL.md)
