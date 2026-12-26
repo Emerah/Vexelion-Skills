@@ -21,11 +21,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 from urllib.parse import quote
 
 MARKER = "vexelion.publication"
 MAX_BLOB = 100 * 1024 * 1024  # GitHub rejects larger files.
-RERUN = "Resolve the reported problem, then run /to-github again. It checks what is already done first."
+RERUN = ("Resolve the reported problem, then run /to-github again with the same options. "
+         "It checks what is already done first.")
 STASH = "Commit or stash the listed changes, then run /to-github again."
 FEATURE = "Move the work to a feature branch, then run /to-pr."
 UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
@@ -51,51 +53,72 @@ TOKENS = [(kind, re.compile(pattern)) for kind, pattern in (
                     rb"|PuTTY-User-Key-File-\d"),
 )]
 # These need a plausible value, so placeholders and code don't count.
+PASSWORD = rb"passw(?:or)?d|passphrase|pwd"
+KEYWORD = PASSWORD + rb"|secret|token|(?:api|access|account|private|auth|shared)[_-]?key"
 ASSIGNED = [
     ("credential in a URL", re.compile(
-        rb"[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"']{0,100}:([^\s/@\"']{8,200})@")),
+        rb"[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"']{0,100}:(?P<value>[^\s/@\"']{5,200})@")),
+    ("authorization header", re.compile(
+        rb"(?i)\b(?:bearer|basic)\s{1,5}(?P<value>[\w.~+/=-]{16,500})")),
     ("credential assignment", re.compile(
-        rb"(?i:passw(?:or)?d|passphrase|secret|token|(?:api|access|private|auth)[_-]?key)"
-        rb"(?i:[_-]?(?:key|value))?[\"']?\s{0,5}(?:=>|:=|=|:)\s{0,5}"
-        rb"(?:\"([^\"\s]{8,200})\"|'([^'\s]{8,200})'|([A-Za-z0-9+/=_-]{16,200})(?![\w.(\[]))")),
+        rb"(?i)(?P<key>" + KEYWORD + rb")(?:[_-]?(?:key|value))?[\"']?\s{0,5}(?:=>|:=|=|:)\s{0,5}"
+        rb"(?P<quote>[\"'])(?P<value>[^\"'\s]{8,200})(?P=quote)")),
+    ("credential assignment", re.compile(
+        rb"(?i)(?P<key>" + KEYWORD + rb")(?:[_-]?(?:key|value))?[\"']?\s{0,5}(?:=>|:=|=|:)\s{0,5}"
+        rb"(?P<value>[a-z0-9+/=_-]{16,200})(?![\w.(\[])")),
 ]
+# Configuration files hold bare values, which would look like code elsewhere.
+CONFIG_LINE = ("credential assignment", re.compile(
+    rb"(?im)^[ \t-]*(?:export[ \t]+)?[\w.-]*?(?P<key>" + KEYWORD + rb")(?:[_-]?(?:key|value))?"
+    rb"[ \t]*[=:][ \t]*(?P<value>[^\s\"'][^\s\"']{7,199})[ \t]*\r?$"))
+CONFIG_FILE = re.compile(
+    r"(?:^|/)(?:[^/.]+|\.[^/.]+|(?:[^/]*\.)?env(?:\.[^/]+)?"
+    r"|[^/]+\.(?:ya?ml|ini|cfg|conf|config|properties|toml|tfvars|txt))$", re.I)
+# Any value after a credential word is too risky to repeat in a message.
+UNSAFE = re.compile(rb"(?i)(?:" + KEYWORD + rb")[\w-]*[\"']?\s*(?:=>|:=|=|:)\s*\S")
 PLACEHOLDER = re.compile(
-    rb"(?i)example|changeme|change[_-]me|placeholder|dummy|fake|sample|your|test|xxxx|redacted"
+    rb"(?i)^(?:example|dummy|fake|sample|your|test|my)|EXAMPLE(?:KEY)?$|change[_-]?me|placeholder|xxxx|redacted"
+    rb"|(?<![a-z0-9])(?:example|dummy|fake|sample|your|test)(?![a-z0-9])"
     rb"|^[$<{/]|^https?:|\$\{|\{\{|\(\)")
 WORDS = re.compile(rb"(?:[A-Za-z]+|\d{1,4})(?:[-_./:](?:[A-Za-z]+\d?|\d{1,4}))+")
 SECRET_FILE = re.compile(
     r"(?:^|/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.git-credentials|\.netrc|\.pypirc|\.htpasswd"
     r"|\.aws/credentials|(?!debug\.keystore$)[^/]+\.(?:p12|pfx|jks|keystore|kdbx|ppk))$", re.I)
-ENV_FILE = re.compile(r"(?:^|/)\.env(?:\.(?!.*(?:example|sample|template|dist)$)[^/]+)?$", re.I)
+ENV_FILE = re.compile(r"(?:^|/)(?![^/]*(?:example|sample|template|dist)[^/]*$)"
+                      r"(?:[^/]*\.env|\.env\.[^/]+)$", re.I)
 ENV_VALUE = re.compile(rb"^[ \t]*(?:export[ \t]+)?[A-Za-z_][\w.]*[ \t]*=[ \t]*(?!\"\"|'')[^\s#]", re.M)
 LFS_POINTER = re.compile(rb"\Aversion https://git-lfs\.github\.com/spec/v1\n(?:.*\n)*?oid sha256:([a-f0-9]{64})\n")
 
 
-def plausible(value):
-    if PLACEHOLDER.search(value) or WORDS.fullmatch(value):
+def plausible(match):
+    value, key = match["value"], match.groupdict().get("key") or b""
+    if PLACEHOLDER.search(value) or not re.search(rb"[A-Za-z]", value):
         return False
-    if not re.search(rb"\d", value) or not re.search(rb"[A-Za-z]", value):
+    if re.fullmatch(PASSWORD, key, re.I):
+        # People choose passwords, so word-like values count too.
+        return bool(re.search(rb"[^A-Za-z_./:-]", value)) and not re.search(rb"[()\[\]{}]", value)
+    if WORDS.fullmatch(value) or not re.search(rb"\d", value):
         return False
     entropy = -sum(n / len(value) * math.log2(n / len(value)) for n in Counter(value).values())
     return entropy >= 2.75
 
 
-def secret_kinds(data):
+def secret_kinds(data, config=False):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         data = data[:].decode("utf-16", "ignore").encode()
     kinds = {kind for kind, pattern in TOKENS if pattern.search(data)}
-    for kind, pattern in ASSIGNED:
-        if any(plausible(next(filter(None, match.groups()))) for match in pattern.finditer(data)):
+    for kind, pattern in ASSIGNED + [CONFIG_LINE] * config:
+        if any(map(plausible, pattern.finditer(data))):
             kinds.add(kind)
     return kinds
 
 
 def safe(text):
-    """Remove credentials from text that will be shown."""
+    """Return text fit to show. Withhold all of it when any part looks like a credential."""
     data = str(text).encode("utf-8", "replace")
     data = re.sub(rb"(://)[^/\s@]+@", rb"\1", data)
-    for _, pattern in TOKENS + ASSIGNED:
-        data = pattern.sub(b"[redacted]", data)
+    if b"PRIVATE KEY" in data or UNSAFE.search(data) or secret_kinds(data):
+        return "[withheld: possible credential]"
     return data.decode("utf-8", "replace")
 
 
@@ -130,11 +153,22 @@ ENV = environment()
 
 
 def attempt(*args, env=None, stdin=subprocess.DEVNULL):
-    result = subprocess.run(args, env={**ENV, **(env or {})}, stdin=stdin,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    result.stdout = os.fsdecode(result.stdout)
-    result.stderr = os.fsdecode(result.stderr)
-    return result
+    # Own session, so an interruption also ends hooks and transports.
+    with subprocess.Popen(args, env={**ENV, **(env or {})}, stdin=stdin, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, start_new_session=True) as process:
+        try:
+            out, err = process.communicate()
+        except BaseException:
+            for kill, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+                try:
+                    os.killpg(process.pid, kill)
+                    process.wait(wait)
+                except (ProcessLookupError, PermissionError):
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            raise
+    return subprocess.CompletedProcess(args, process.returncode, os.fsdecode(out), os.fsdecode(err))
 
 
 def run(*args, **options):
@@ -162,7 +196,7 @@ def listing(items, limit):
 # Scanning. Every new version of every file counts, including later deletions.
 
 def raw_entries(output):
-    """Yield (path, mode, object) for each new blob in raw -z diff output."""
+    """Yield (path, object) for each new blob in raw -z diff output."""
     fields = iter(output.split("\0"))
     for header in fields:
         if header.startswith(":"):
@@ -205,7 +239,7 @@ def scan(entries, commits=(), env=None):
                     data = process.stdout.read(size)
                     if len(data) != size:
                         raise Failure("The secret scan ended early.")
-                    found, complete = scan_data(data)
+                    found, complete = scan_data(data, name not in paths or any(map(CONFIG_FILE.search, where)))
                     hits.update((path, kind) for path in where for kind in found)
                     if not complete:
                         gaps.update((path, "Git LFS content not available locally") for path in where)
@@ -221,10 +255,10 @@ def scan(entries, commits=(), env=None):
     return hits, gaps
 
 
-def scan_data(data):
+def scan_data(data, config):
     pointer = LFS_POINTER.match(data)
     if not pointer:
-        return secret_kinds(data), True
+        return secret_kinds(data, config), True
     oid = pointer.group(1).decode()
     stored = Path(git("rev-parse", "--git-common-dir"), "lfs/objects", oid[:2], oid[2:4], oid)
     if not stored.is_file():
@@ -232,7 +266,7 @@ def scan_data(data):
     if not stored.stat().st_size:
         return set(), True
     with stored.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as content:
-        return secret_kinds(content), True
+        return secret_kinds(content, config), True
 
 
 def require_clean_scan(hits, gaps):
@@ -274,15 +308,17 @@ def current_head():
 
 
 def changed_paths():
-    """Return changed paths. Stop on content that a commit here can't capture."""
+    """Return changed paths, dirty nested repositories, and paths staged in a different version."""
     fields = iter(run("git", "status", "--porcelain=v2", "-z", "--untracked-files=all",
                       "--ignore-submodules=none").split("\0"))
-    paths, nested, unmerged = [], [], []
+    paths, nested, unmerged, partial = [], [], [], []
     for field in fields:
         if not field:
             continue
         kind = field[0]
         path = field[2:] if kind == "?" else field.split(" ", {"1": 8, "2": 9, "u": 10}[kind])[-1]
+        if path in paths or kind in "12" and "." not in field.split(" ")[1]:
+            partial.append(path)
         paths.append(path)
         if kind == "2":
             paths.append(next(fields))
@@ -293,7 +329,7 @@ def changed_paths():
     if unmerged:
         raise Stop("Some files have unresolved conflicts.",
                    "Resolve the listed conflicts, then run /to-github again.", paths=listing(unmerged, 100))
-    return paths, nested
+    return list(dict.fromkeys(paths)), nested, partial
 
 
 @contextmanager
@@ -318,6 +354,15 @@ def snapshot(head):
 
 
 # Workflow.
+
+class Publication(NamedTuple):
+    """The first publication this workspace started, recorded until it is verified."""
+    repository: str
+    visibility: str
+
+    def matches(self, name):
+        return self.repository.lower() == name.lower()
+
 
 class Transfer:
     def __init__(self, options):
@@ -359,7 +404,7 @@ class Transfer:
                        "Check your connection and run `gh auth login --hostname github.com --scopes repo`.")
         self.login = login.stdout.strip()
         self.head = current_head()
-        self.paths, self.nested = changed_paths()
+        self.paths, self.nested, self.partial = changed_paths()
 
     def repository(self, full_name):
         """Return repository details, or None on a confirmed 404."""
@@ -371,9 +416,8 @@ class Transfer:
         raise Failure("GitHub repository check failed: " + safe(result.stderr.strip())[-300:])
 
     def marker(self):
-        """The publication this workspace started, as (repository, visibility)."""
         value = attempt("git", "config", "--local", "--get", MARKER).stdout.split()
-        return tuple(value) if len(value) == 2 else None
+        return Publication(*value) if len(value) == 2 and value[0].count("/") == 1 else None
 
     def destination(self):
         """Read origin's single GitHub repository."""
@@ -403,18 +447,22 @@ class Transfer:
             self.plan_publish(started)
 
     def plan_publish(self, started):
-        owner = self.options.owner or self.login
-        name = self.options.name or Path.cwd().name
-        self.visibility = self.options.visibility or "private"
+        # Without overrides, continue the publication that was started.
+        owner, name = started.repository.split("/") if started else (self.login, Path.cwd().name)
+        owner, name = self.options.owner or owner, self.options.name or name
+        self.visibility = self.options.visibility or (started.visibility if started else "private")
         if not re.fullmatch(r"[\w.-]+", owner + name, re.A) or name in (".", ".."):
             raise Stop(f"{safe(owner)}/{safe(name)} is not a valid GitHub repository name.",
                        "Choose a name with only letters, digits, `.`, `_` and `-`.")
         self.name = f"{owner}/{name}"
-        self.tip, self.first = None, True
+        self.tip, self.publishing = None, True
+        if started and not started.matches(self.name) and self.repository(started.repository):
+            raise Stop(f"An unfinished publication already created {started.repository}.",
+                       f"Finish it with that owner and name, or run `git config --unset-all {MARKER}` to drop it.")
         existing = self.repository(self.name)
         self.created = False
         if existing:
-            ours = started and started[0].lower() == self.name.lower() == existing["full_name"].lower()
+            ours = started and started.matches(self.name) and started.matches(existing["full_name"])
             if not ours or json.loads(run("gh", "api", f"repos/{self.name}/branches")):
                 raise Stop(f"{self.name} already exists on GitHub.",
                            f"Choose another name, for example {name}-2.")
@@ -441,13 +489,13 @@ class Transfer:
             raise Stop(f"{self.name} is not reachable on GitHub.",
                        "Check origin and your access to the repository.")
         self.name, self.visibility = existing["full_name"], existing["visibility"]
-        self.first = bool(started) and started[0].lower() == self.name.lower()
+        self.publishing = bool(started) and started.matches(self.name)
         wanted = "/".join((self.options.owner or self.name.split("/")[0],
                            self.options.name or self.name.split("/")[1]))
         if wanted.lower() != self.name.lower():
             raise Stop(f"origin already points to {self.name}, not {safe(wanted)}.",
                        "Leave out the owner and name, or change origin first.")
-        visibility = self.options.visibility or (started[1] if self.first else self.visibility)
+        visibility = self.options.visibility or (started.visibility if self.publishing else self.visibility)
         if visibility != self.visibility:
             raise Stop(f"{self.name} is {self.visibility}, not {visibility}.",
                        "Change the visibility on GitHub, or ask for the current one.")
@@ -460,11 +508,14 @@ class Transfer:
         if self.tip:
             self.behind = self.compare()
             if self.behind and self.paths:
-                raise Stop(f"{self.branch} is {self.behind} commits behind GitHub and has uncommitted changes.",
+                raise Stop(f"{self.branch} is {self.behind} commit(s) behind GitHub and has uncommitted changes.",
                            "Stash the changes, run /to-github to sync, then reapply them.",
                            paths=listing(self.paths, len(self.paths)))
             if self.behind:
                 self.remaining.insert(0, "fast-forward")
+
+    def operation(self):
+        return "publish" if self.publishing else "sync"
 
     def wants_commit(self):
         return self.options.commit or self.options.state or self.options.message
@@ -489,7 +540,8 @@ class Transfer:
         behind, ahead = map(int, git("rev-list", "--left-right", "--count", f"{self.tip}...{self.head}").split())
         if behind and ahead:
             def side(revisions):
-                return listing(git("log", "--format=%h %s", revisions).splitlines(), 20)
+                commits = [line.split(" ", 1) for line in git("log", "--format=%h %s", revisions).splitlines()]
+                return listing((f"{name} {safe(subject)}" for name, subject in commits), 20)
 
             raise Stop(f"{self.branch} has diverged: {ahead} local and {behind} remote commits.",
                        f"Run `git fetch origin {self.branch}` and `git merge FETCH_HEAD`, resolve any "
@@ -505,17 +557,25 @@ class Transfer:
                        "Commit, ignore or move the listed repositories first.", paths=listing(self.nested, 100))
         with snapshot(self.head) as (tree, changes, env):
             require_clean_scan(*scan(raw_entries(changes), env=env))
+        if self.partial:
+            raise Stop("Some files have staged content that differs from the working tree.",
+                       "Stage or unstage the listed files so one version remains, then run /to-github again.",
+                       paths=listing(self.partial, 100))
+        if self.head and tree == git("rev-parse", f"{self.head}^{{tree}}"):
+            raise Stop("The listed files show as changed, but committing them changes nothing.",
+                       "Check them with `git status` and `git diff`, then restore or unstage them.",
+                       paths=listing(self.paths, 100))
         # Bind the approval to the reviewed content and destination.
         facts = [self.name.lower(), self.visibility, self.branch, self.head, self.tip, tree]
         state = hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:16]
         if not self.options.state:
-            raise Decision(operation="publish" if not self.origin else "sync", repository=self.name,
+            raise Decision(operation=self.operation(), repository=self.name,
                            visibility=self.visibility, branch=self.branch, state=state,
                            changed=len(self.paths), paths=listing(self.paths, 100))
         if self.options.state != state:
             raise Stop("The changes, branch or destination differ from what was reviewed.",
                        "Run /to-github again to review the current changes.")
-        if secret_kinds("\n\n".join(self.options.message).encode("utf-8", "replace")):
+        if secret_kinds("\n\n".join(self.options.message).encode("utf-8", "replace"), config=True):
             raise Stop("The commit message contains a possible credential.",
                        "Reword the message and rotate the credential.")
         self.remaining.insert(0, "commit")
@@ -554,7 +614,7 @@ class Transfer:
 
     @staticmethod
     def require_clean_tree(problem):
-        paths, _ = changed_paths()
+        paths = changed_paths()[0]
         if paths:
             raise Stop(problem, STASH, paths=listing(paths, 100))
 
@@ -566,10 +626,8 @@ class Transfer:
             result = attempt("gh", "repo", "create", self.name, f"--{self.visibility}")
             if result.returncode:
                 detail = safe(result.stderr.strip())[-300:]
-                taken = "already exists" in result.stderr
-                if taken or not self.repository(self.name):
+                if "already exists" in result.stderr:
                     git("config", "--local", "--unset-all", MARKER)
-                if taken:
                     raise Stop(f"{self.name} already exists on GitHub.", "Choose another name.")
                 raise Failure(f"gh repo create failed: {detail}")
             self.finish("create repository", f"Created {self.visibility} repository {self.name}")
@@ -592,7 +650,7 @@ class Transfer:
     def fast_forward(self):
         git("-c", "merge.autoStash=false", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", self.tip)
         self.head = current_head()
-        self.finish("fast-forward", f"Fast-forwarded {self.behind} commits to {self.head[:7]}")
+        self.finish("fast-forward", f"Fast-forwarded {self.behind} commit(s) to {self.head[:7]}")
         if self.head != self.tip:
             raise Stop("HEAD does not match the fetched branch after the fast-forward.",
                        "Review the branch, then run /to-github again.")
@@ -633,7 +691,7 @@ class Transfer:
             raise Stop(f"{self.branch} on GitHub does not match HEAD after the transfer.",
                        "Run /to-github again to compare both sides.")
         self.remaining.remove("verify remote branch")
-        if self.first:
+        if self.publishing:
             git("config", "--local", "--unset-all", MARKER)
 
     def execute(self):
@@ -654,7 +712,7 @@ class Transfer:
             self.fast_forward()
         self.push()
         self.verify()
-        return {"operation": "publish" if self.first else "sync", "repository": self.name,
+        return {"operation": self.operation(), "repository": self.name,
                 "visibility": self.visibility, "branch": self.branch, "head": self.head,
                 "url": f"https://github.com/{self.name}/tree/{quote(self.branch)}",
                 "hook_changes": listing(self.hook_changes, 100)}
