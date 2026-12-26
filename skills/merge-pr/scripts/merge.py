@@ -579,7 +579,8 @@ class Merge:
         self.require_clean_tree()
         outcomes = self.outcomes()
         fixes = [claim for claim in outcomes["claims"].values() if claim["outcome"] == "fixed"]
-        self.target = record.get("pushed") or self.new_head(fixes)
+        # Cleanup deletes the local branch, so after the merge the saved target counts.
+        self.target = record.get("pushed") or merged and record.get("target") or self.new_head(fixes)
         if self.pr["headRefOid"] not in (record["head"], self.target):
             raise Stop("The pull request head changed after the inspection.", AGAIN,
                        reviewed=record["head"], current=self.pr["headRefOid"])
@@ -596,7 +597,7 @@ class Merge:
             self.check_references(outcomes, fixes, merged)
         if not merged:
             self.require_mergeable(self.target)
-        record["outcomes"] = outcomes
+        record.update(outcomes=outcomes, target=self.target)
         self.save()
 
         pushing = self.target != record["head"] and not record.get("pushed")
