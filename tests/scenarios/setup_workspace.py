@@ -74,8 +74,6 @@ def layering(f):
 
 
 def initialize(f):
-    (f.path / ".gitignore").write_text(".DS_Store\n")
-    (f.path / "README.md").write_text(f"# {f.path.name}\n")
     (f.path / "LICENSE.md").touch()
     for template in TEMPLATES.glob("*.md"):
         (f.path / template.name).touch()
@@ -90,9 +88,13 @@ def labels(f):
     return set(f.command("gh", "label", "list", "--json", "name", "--jq", ".[].name").splitlines())
 
 
-def finish(f, expected_agents):
+def finish(f, expected_agents, *, fresh=False):
     def draft(output):
         check(tip(f, "main") == f.git("rev-parse", "HEAD"), "Expected publication before draft")
+        if fresh:
+            check(f.git("show", "HEAD:README.md") == f"# {f.path.name}"
+                  and f.git("show", "HEAD:.gitignore") == ".DS_Store",
+                  "Missing project defaults in first publication")
         check((f.path / "AGENTS.md").read_text() == expected_agents
               and not (f.path / "docs/agents/issue-tracker.md").exists(),
               "Configuration written before approval")
@@ -124,13 +126,16 @@ def finish(f, expected_agents):
 def publish(f):
     initialize(f)
     (f.path / "scenario.txt").write_text(publication_marker(f.path.name))
-    agents = finish(f, "")
+    agents = finish(f, "", fresh=True)
     check(agents.rstrip().endswith((TEMPLATES / "AGENTS.md").read_text().rstrip()),
           "Expected exact seed after Matt's block")
 
 
 def rerun(f):
     initialize(f)
+    (f.path / "intro.md").write_text("# My introduction\n")
+    (f.path / "README.md").symlink_to("intro.md")
+    (f.path / ".gitignore").write_text("build/\n")
     partial = (TEMPLATES / "AGENTS.md").read_text().split("## Confirming seams")[0]
     (f.path / "ARCHITECTURE.md").write_text(
         (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n")
@@ -143,6 +148,10 @@ def rerun(f):
         check(agents.count(f"## {title}") == 1, f"Expected one {title} section")
     head = tip(f, "main")
     output = f.invoke()
+    readme = f.path / "README.md"
+    check(str(readme.readlink()) == "intro.md" and readme.read_text() == "# My introduction\n"
+          and (f.path / ".gitignore").read_text() == "build/\n",
+          "Setup changed existing README link, content or ignore rules")
     check("/to-architecture" in output and not f.git("status", "--porcelain")
           and head == tip(f, "main") == f.git("rev-parse", "HEAD"), "Rerun did not finish cleanly")
 

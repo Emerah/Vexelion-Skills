@@ -388,6 +388,7 @@ class Fixture:
                 args += ["Bash(gh api user:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
                 if self.skill == "setup-vexelion-workspace":
                     args += ["Bash(gh label list:*)", "Bash(gh label create:*)",
+                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)",
                              "Bash(ln -sf AGENTS.md CLAUDE.md)"]
                 for quote in ("", '"', "'"):
                     for suffix in ("", "/branches/main"):

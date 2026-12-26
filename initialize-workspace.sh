@@ -48,8 +48,6 @@ scaffold() {
     if missing .git; then
         git init -b main
     fi
-    if missing .gitignore; then printf '.DS_Store\n' > .gitignore; fi
-    if missing README.md; then printf '# %s\n' "${PWD##*/}" > README.md; fi
     for file in LICENSE.md ARCHITECTURE.md CODING_STANDARDS.md SELF_LEARNING.md; do
         if missing "$file"; then : > "$file"; fi
     done

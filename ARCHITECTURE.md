@@ -11,7 +11,8 @@ The [README](README.md) covers requirements, installation and the skills in the 
 - **Initiation.** [The installer](initialize-workspace.sh)
   checks tools, scaffolds files and installs skills.
   [Workspace setup](skills/setup-vexelion-workspace/SKILL.md)
-  coordinates publication, configuration and
+  prepares the README and Git ignore rules, then coordinates
+  publication, configuration and
   [document seeds](skills/setup-vexelion-workspace/templates/).
 
 - **Living documents.**

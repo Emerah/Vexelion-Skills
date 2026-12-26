@@ -16,7 +16,7 @@ Require a Git workspace and a root `skills-lock.json` with entries for `setup-ma
 
 `Fix: curl -fsSL https://raw.githubusercontent.com/Emerah/Vexelion-Skills/main/initialize-workspace.sh | bash`
 
-Before any writes, record which files contain user content. Keep that distinction through Matt's setup and seeding. On interrupted runs, compare existing sections with this skill's templates. A file containing only generated sections (even a partial seed) or Matt's generated block is still setup output. Distinguish project code from scaffold files and installed skills.
+Before writing, inventory existing project files and symlinks, including their targets. Record which files contain user content. Keep that distinction through Matt's setup and seeding. On interrupted runs, compare existing sections with this skill's templates. A file containing only generated sections (even a partial seed) or Matt's generated block is still setup output. Distinguish project code from scaffold files and installed skills.
 
 If both `AGENTS.md` and `CLAUDE.md` are real files, show the full merged text preserving both originals and ask separately whether to merge into `AGENTS.md` and link `CLAUDE.md` to it. Wait for the answer before publication or configuration.
 
@@ -24,7 +24,9 @@ If both `AGENTS.md` and `CLAUDE.md` are real files, show the full merged text pr
 - On refusal, keep both real files. Use **both** as independent targets in steps 3 and 4, overriding Matt's preference for `CLAUDE.md`. Keep each file's own text in place.
 - Merge approval covers only the merge.
 
-## 2. Publish
+## 2. Prepare files and publish
+
+From the project root run `bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh` even if `origin` exists. It creates a missing `README.md` with the directory name as its heading and a missing `.gitignore` with `.DS_Store`. Preserve existing files and links, including dangling links. Stop on failure. Include new files in publication or the final sync.
 
 If `git remote` lists `origin`, skip publication. Otherwise call the Skill tool with "to-github" to publish the initialized workspace. Where the tool is unavailable, follow `.agents/skills/to-github/SKILL.md` directly. On either call to to-github, relay a stop immediately and resume setup only on success.
 

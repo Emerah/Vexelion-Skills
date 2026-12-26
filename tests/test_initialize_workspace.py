@@ -64,10 +64,14 @@ JS
         env = dict(os.environ, PATH=str(self.bin), LOG=str(self.log), AUTH="ok",
                    SCOPES="'gist', 'repo', 'workflow'", REVISION="first", FAIL="")
         env.update(overrides)
+        defaults = [self.project / name for name in ("README.md", ".gitignore")]
+        absent = [path for path in defaults if not os.path.lexists(path)]
         result = subprocess.run(["/bin/bash"], input=SCRIPT.read_text(), text=True,
                                 cwd=self.project, env=env, capture_output=True, timeout=15)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode == 0, success, output)
+        for path in absent:
+            self.assertFalse(os.path.lexists(path), f"Installer created {path.name}")
         if success:
             self.assertTrue(result.stdout.strip().endswith("/" + SETUP), output)
         else:
@@ -85,9 +89,10 @@ JS
         ])
         for name in ("LICENSE", "AGENTS", "ARCHITECTURE", "CODING_STANDARDS", "SELF_LEARNING"):
             self.assertEqual((self.project / f"{name}.md").read_bytes(), b"")
-        self.assertEqual((self.project / ".gitignore").read_text(), ".DS_Store\n")
-        self.assertEqual((self.project / "README.md").read_text(), "# My Project\n")
         self.assertEqual(os.readlink(self.project / "CLAUDE.md"), "AGENTS.md")
+        skills = json.loads((self.project / "skills-lock.json").read_text())["skills"]
+        self.assertEqual(skills["tdd"]["source"], "mattpocock/skills")
+        self.assertEqual(skills[SETUP]["source"], "Emerah/Vexelion-Skills")
         for name in ("tdd", SETUP):
             link = self.project / ".claude/skills" / name
             self.assertTrue(link.is_symlink())
@@ -147,6 +152,7 @@ JS
     def test_failed_install_stops(self):
         self.initialize(False, FAIL="mattpocock/skills")
         self.assertNotIn("Emerah/", self.log.read_text())
+        self.initialize()
 
     def test_incomplete_pack_stops(self):
         output = self.initialize(False, SKIP="Emerah/Vexelion-Skills")

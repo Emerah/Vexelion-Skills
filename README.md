@@ -22,7 +22,7 @@ See the [releases](https://github.com/Emerah/Vexelion-Skills/releases) for what 
 curl -fsSL https://raw.githubusercontent.com/Emerah/Vexelion-Skills/main/initialize-workspace.sh | bash
 ```
 
-The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git if needed, creates missing files, and pins the installed skills in `skills-lock.json`. It makes no commit.
+The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git if needed, installs both packs, and pins the installed skills in `skills-lock.json`. It makes no commit.
 
 **2. In Claude Code or Codex**, open the same directory and run this command.
 
@@ -30,7 +30,7 @@ The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git
 /setup-vexelion-workspace
 ```
 
-This publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds four project documents (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
+Setup creates a missing `README.md` with the project directory name and a missing `.gitignore` with `.DS_Store`. It preserves existing files and links at both paths. It publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds four project documents (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
 
 ## Update
 
