@@ -64,7 +64,7 @@ JS
         env = dict(os.environ, PATH=str(self.bin), LOG=str(self.log), AUTH="ok",
                    SCOPES="'gist', 'repo', 'workflow'", REVISION="first", FAIL="")
         env.update(overrides)
-        defaults = [self.project / name for name in ("README.md", ".gitignore")]
+        defaults = [self.project / name for name in ("README.md", ".gitignore", "LICENSE", "LICENSE.md")]
         absent = [path for path in defaults if not os.path.lexists(path)]
         result = subprocess.run(["/bin/bash"], input=SCRIPT.read_text(), text=True,
                                 cwd=self.project, env=env, capture_output=True, timeout=15)
@@ -87,7 +87,7 @@ JS
             f"npx --yes skills add mattpocock/skills --skill {' '.join(MATT)} {flags}",
             f"npx --yes skills add Emerah/Vexelion-Skills --skill * {flags}",
         ])
-        for name in ("LICENSE", "AGENTS", "ARCHITECTURE", "CODING_STANDARDS", "SELF_LEARNING"):
+        for name in ("AGENTS", "ARCHITECTURE", "CODING_STANDARDS", "SELF_LEARNING"):
             self.assertEqual((self.project / f"{name}.md").read_bytes(), b"")
         self.assertEqual(os.readlink(self.project / "CLAUDE.md"), "AGENTS.md")
         skills = json.loads((self.project / "skills-lock.json").read_text())["skills"]
@@ -99,7 +99,7 @@ JS
             self.assertEqual((link / "SKILL.md").read_text(), "installed")
 
     def test_existing_files_and_git_worktree(self):
-        names = [".git", ".gitignore", "README.md", "LICENSE.md", "ARCHITECTURE.md",
+        names = [".git", ".gitignore", "README.md", "LICENSE", "LICENSE.md", "ARCHITECTURE.md",
                  "CODING_STANDARDS.md", "SELF_LEARNING.md", "AGENTS.md", "CLAUDE.md"]
         for name in names:
             (self.project / name).write_text(name)
@@ -153,6 +153,16 @@ JS
         self.initialize(False, FAIL="mattpocock/skills")
         self.assertNotIn("Emerah/", self.log.read_text())
         self.initialize()
+
+    def test_license_link_survives_failure_and_retry(self):
+        terms = self.project / "LICENSE.md"
+        terms.write_text("Existing terms")
+        link = self.project / "LICENSE"
+        link.symlink_to(terms.name)
+        for failure in ("Emerah/Vexelion-Skills", ""):
+            self.initialize(success=not failure, FAIL=failure)
+            self.assertEqual(os.readlink(link), terms.name)
+            self.assertEqual(terms.read_text(), "Existing terms")
 
     def test_incomplete_pack_stops(self):
         output = self.initialize(False, SKIP="Emerah/Vexelion-Skills")

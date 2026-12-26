@@ -74,7 +74,6 @@ def layering(f):
 
 
 def initialize(f):
-    (f.path / "LICENSE.md").touch()
     for template in TEMPLATES.glob("*.md"):
         (f.path / template.name).touch()
     (f.path / "CLAUDE.md").symlink_to("AGENTS.md")
@@ -82,6 +81,41 @@ def initialize(f):
                      else "mattpocock/skills", "sourceType": "github"}
               for name in (SKILL, *DEPENDENCIES)}
     (f.path / "skills-lock.json").write_text(json.dumps({"version": 1, "skills": skills}))
+
+
+def check_license(f, expected):
+    files = {p.name: p.read_text() for p in f.path.iterdir()
+             if p.name.lower().startswith(("license", "licence", "copying"))}
+    check(files == expected, f"Unexpected license files or terms: {list(files)}")
+
+
+MIT = (ROOT / "LICENSE.md").read_text().replace("2026 Emerah", "2031 Northwind Labs")
+
+
+def licensing(f, *, skip=False, placeholder=False, approve=True):
+    before = {"LICENSE.md": ""} if placeholder else {}
+
+    def choose(output):
+        check_license(f, before)
+        check("license" in output.lower() and "skip" in output.lower(),
+              "Missing license choice or explicit skip")
+        return "Skip licensing." if skip else "MIT"
+
+    def details(output):
+        check_license(f, before)
+        check("year" in output.lower() and "holder" in output.lower(), "Missing copyright question")
+        return "2031, Northwind Labs"
+
+    def preview(output):
+        check_license(f, before)
+        check(" ".join(MIT.split()) in " ".join(output.split()) and "yes/no" in output,
+              "Missing complete MIT terms or approval")
+        if placeholder:
+            check("LICENSE.md" in output and re.search(r"remov|replac|delet", output, re.I),
+                  "Missing consent for placeholder removal")
+        return "yes" if approve else "no"
+
+    return [choose] if skip else [choose, details, preview]
 
 
 def labels(f):
@@ -101,7 +135,10 @@ def finish(f, expected_agents, *, fresh=False):
         for token in ("Agent skills", "issue-tracker.md", "triage-labels.md", "domain.md", "yes/no"):
             check(token in output, f"Missing {token} in draft approval")
 
-    output = f.invoke(reply="yes", before_reply=draft)
+        return "yes"
+
+    output = f.invoke(reply=[*licensing(f, skip=fresh), draft])
+    check_license(f, {} if fresh else {"LICENSE": MIT})
     check("/to-architecture" in output and "spec" in output.lower(), "Missing next step")
     check(not f.git("status", "--porcelain") and tip(f, "main") == f.git("rev-parse", "HEAD"),
           "Setup output not committed and pushed")
@@ -148,6 +185,7 @@ def rerun(f):
         check(agents.count(f"## {title}") == 1, f"Expected one {title} section")
     head = tip(f, "main")
     output = f.invoke()
+    check_license(f, {"LICENSE": MIT})
     readme = f.path / "README.md"
     check(str(readme.readlink()) == "intro.md" and readme.read_text() == "# My introduction\n"
           and (f.path / ".gitignore").read_text() == "build/\n",
@@ -192,6 +230,8 @@ def existing(f, merge_files, approve=True):
     notes = {name: f"## Project notes\n\nKeep {name} history.\n".encode() for name in headers}
     for name, note in notes.items():
         (f.path / name).write_bytes(note)
+    terms = "Copyright Castle Inc. All rights reserved.\n" if merge_files else ""
+    (f.path / "LICENSE.md").write_text(terms)
     f.commit("Existing application and guidance")
     f.git("push", "-u", "origin", "main")
     base = tip(f, "main")
@@ -218,7 +258,7 @@ def existing(f, merge_files, approve=True):
                   and claude.read_text() == other, "Merged before approval")
             for token in (original.strip(), other.strip(), "AGENTS.md", "CLAUDE.md", "yes/no"):
                 check(token in output, f"Missing {token} in merge offer")
-            return
+            return "yes" if merge_files else "no"
         check_pair()
         for path, originals in targets.items():
             content = path.read_text()
@@ -236,13 +276,19 @@ def existing(f, merge_files, approve=True):
                               f"Early write or missing preview for {title}")
         if stage == "draft":
             check("## Agent skills" in output and "yes/no" in output, "Missing draft")
+            return "yes"
         else:
             for name, header in headers.items():
                 check(name in output and preview_contains(output, header.decode()),
                       f"Missing or changed {name} preview")
 
-    replies = (["yes" if merge_files else "no"] if separate else []) + ["yes", "all" if approve else "none"]
-    output = f.invoke(reply=replies, before_reply=preview)
+        return "all" if approve else "none"
+
+    replies = [preview] if separate else []
+    if not terms:
+        replies.extend(licensing(f, placeholder=True, approve=approve))
+    output = f.invoke(reply=[*replies, preview, preview])
+    check_license(f, {"LICENSE.md": terms} if terms or not approve else {"LICENSE": MIT})
     advice = output.lower().rsplit("next", 1)[-1]
     check("/to-architecture" in advice and not re.search(r"\bspec\b", advice)
           and re.search(r"\b(now|existing|current|codebase)\b", advice), "Missing immediate next step")

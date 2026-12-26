@@ -48,7 +48,7 @@ scaffold() {
     if missing .git; then
         git init -b main
     fi
-    for file in LICENSE.md ARCHITECTURE.md CODING_STANDARDS.md SELF_LEARNING.md; do
+    for file in ARCHITECTURE.md CODING_STANDARDS.md SELF_LEARNING.md; do
         if missing "$file"; then : > "$file"; fi
     done
 

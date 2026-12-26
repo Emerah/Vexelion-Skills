@@ -32,6 +32,8 @@ The script checks Git, Node.js, `npx`, and GitHub CLI access. It initializes Git
 
 Setup creates a missing `README.md` with the project directory name and a missing `.gitignore` with `.DS_Store`. It preserves existing files and links at both paths. It publishes a private GitHub repository if there's no `origin`, configures Matt's skills, then seeds four project documents (`AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, and `SELF_LEARNING.md`). It commits and pushes the result.
 
+If your project has no license, choose one during setup or skip licensing. Setup asks for the required details and your approval before writing the full terms to `LICENSE`. It preserves existing licenses and asks before replacing an empty placeholder left by an older installer.
+
 ## Update
 
 The install script installs the latest `main`, which can be newer than the last release. Running the script again adds missing skills but leaves installed ones as they are. To update those, run these commands from the project root.

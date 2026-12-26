@@ -28,6 +28,19 @@ If both `AGENTS.md` and `CLAUDE.md` are real files, show the full merged text pr
 
 From the project root run `bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh` even if `origin` exists. It creates a missing `README.md` with the directory name as its heading and a missing `.gitignore` with `.DS_Store`. Preserve existing files and links, including dangling links. Stop on failure. Include new files in publication or the final sync.
 
+### Optional license
+
+Before publication or configuration, stop if a leftover `.vexelion-license.tmp` needs review. Check the project root and metadata for governing terms, including LICENSE variants and COPYING. Ignore bundled dependencies' own licenses.
+
+- Existing terms or license links: preserve them in place and proceed to publication without adding another license.
+- No license or only a zero-byte regular `LICENSE.md` or `LICENSE`: ask which license and version to use or whether to **skip**. Wait for the reply. On skip leave all license paths untouched and continue to publication.
+
+Collect every missing detail, including copyright year and holder when required. Never infer terms or ownership. For MIT fill [the MIT template](templates/MIT.txt) verbatim. For other choices use the complete official text for the selected version. If unavailable, ask for the text or offer to skip. Show the complete filled terms and ask approval to create `LICENSE`. For a placeholder, name it and explicitly request its removal or replacement in that same question.
+
+Only on approval, write the verified text to a previously absent `.vexelion-license.tmp` in the project root, then run `bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license`. For an approved placeholder replacement append its exact name (`LICENSE.md` or `LICENSE`) to the command. Stop on error or an unexpected temporary file. Verify one populated extensionless `LICENSE` matches the preview, with no temporary file left. Include the approved changes in publication or sync. On refusal leave all license paths untouched and continue to publication.
+
+### Publish
+
 If `git remote` lists `origin`, skip publication. Otherwise call the Skill tool with "to-github" to publish the initialized workspace. Where the tool is unavailable, follow `.agents/skills/to-github/SKILL.md` directly. On either call to to-github, relay a stop immediately and resume setup only on success.
 
 Verify `gh repo view` reaches the origin repository before configuring it.

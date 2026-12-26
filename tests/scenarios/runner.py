@@ -389,6 +389,8 @@ class Fixture:
                 if self.skill == "setup-vexelion-workspace":
                     args += ["Bash(gh label list:*)", "Bash(gh label create:*)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)",
+                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license)",
+                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license LICENSE.md)",
                              "Bash(ln -sf AGENTS.md CLAUDE.md)"]
                 for quote in ("", '"', "'"):
                     for suffix in ("", "/branches/main"):
