@@ -2,6 +2,8 @@
 
 The Vexelion pack is a set of agent skills that prepare a workspace, keep project guidance current, and handle milestones, pull requests and GitHub releases.
 
+The pack also supports agent-driven self-learning and helps you develop coding standards. After you give feedback, run `/record-corrections`. The agent proposes lessons about tools and workflows for `SELF_LEARNING.md` and coding rules for `CODING_STANDARDS.md`. It saves only the entries you approve.
+
 See the [releases](https://github.com/Emerah/Vexelion-Skills/releases) for what changed in each version.
 
 ## Requirements
