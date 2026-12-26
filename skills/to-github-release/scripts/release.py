@@ -237,13 +237,14 @@ class Version(NamedTuple):
     pre: str
     build: str
     prefix: str
+    given: str = ""  # An existing tag written with fewer numbers, such as v1.4.
 
     def __str__(self):
         return ".".join(map(str, self.core)) + f"-{self.pre}" * bool(self.pre) + f"+{self.build}" * bool(self.build)
 
     @property
     def tag(self):
-        return f"{self.prefix}{self}"
+        return self.given or f"{self.prefix}{self}"
 
     @property
     def rank(self):
@@ -263,6 +264,13 @@ def parse_version(text):
     match = VERSION.fullmatch(text)
     return match and Version(tuple(map(int, match["core"].split("."))), match["pre"] or "",
                              match["build"] or "", match["prefix"])
+
+
+def parse_short_tag(text):
+    """Read a tag such as v1.4 as 1.4.0, keeping its own spelling."""
+    match = re.fullmatch(r"[vV]?\d+(\.\d+)?", text, re.A)
+    version = match and parse_version(text + (".0" if match[1] else ".0.0"))
+    return version and version._replace(given=text)
 
 
 def next_core(last, change):
@@ -351,10 +359,20 @@ class VersionFiles:
         self.others = [path for path in run("git", "ls-files", "-z", "--", *(
             f":(glob){name}" for name in OTHER_FILES)).split("\0") if path]
         for path in ("package.json", "pyproject.toml", "Cargo.toml", "VERSION", "version.txt"):
-            if path in self.tracked and not Path(path).is_symlink():
-                version = self.guard(path, self.version)
+            if path in self.tracked:
+                version = None if Path(path).is_symlink() else self.guard(path, self.version)
                 if version:
                     self.found[path] = version
+                else:
+                    self.others.append(path)
+        self.others = [path for path in self.others if self.may_hold_version(path)]
+
+    @staticmethod
+    def may_hold_version(path):
+        try:
+            return "version" in path.lower() or b"version" in Path(path).read_bytes().lower()
+        except OSError:
+            return True
 
     @staticmethod
     def guard(path, action, *args):
@@ -470,7 +488,7 @@ class Release:
             self.remaining.remove(step)
         if description and description not in self.done:
             self.done.append(description)
-        self.record["done"] = self.done
+        self.record.update(done=self.done, remaining=self.remaining)
         self.save()
 
     def resume(self):
@@ -582,10 +600,12 @@ class Release:
     def last_version(self, head, without=None):
         """Return the highest version tag reachable from the commit."""
         tags = [tag for tag in git("tag", "--merged", head).splitlines() if tag != without]
-        versions = [version for version in map(parse_version, tags) if version]
-        partial = [tag for tag in tags if re.fullmatch(r"[vV]?\d+(?:\.\d+)*", tag) and not parse_version(tag)]
-        if partial and not without:
-            self.warnings.append("Ignored tags that are not full SemVer versions: " + ", ".join(listing(partial, 10)))
+        # Short tags such as v1 often move along with full versions, so they only count without any.
+        versions = (list(filter(None, map(parse_version, tags))) or list(filter(None, map(parse_short_tag, tags))))
+        if not versions and not without:
+            odd = [tag for tag in tags if re.match(r"[vV]?\d", tag)]
+            if odd:
+                self.warnings.append("Ignored tags that are not SemVer versions: " + ", ".join(listing(odd, 10)))
         return max(versions, key=lambda version: version.rank, default=None)
 
     def remote_tag(self, tag):
@@ -625,7 +645,7 @@ class Release:
             raise Stop(f"CI failed on {commit[:7]}.", f"Fix the failed checks, then {self.resume()}.",
                        failed=failed, running=running)
         raise Stop(f"CI is still running on {commit[:7]}.", f"Wait for the checks to finish, then {self.resume()}.",
-                   running=running)
+                   failed=failed, running=running)
 
     # Changes
 
@@ -719,6 +739,7 @@ class Release:
         files = VersionFiles()
         pull_requests, direct, ambiguous = self.gather(head, last)
         facts = {"repository": self.name.lower(), "head": head, "last": last.tag if last else None, "ci": has_ci,
+                 "warnings": self.warnings,
                  "pull_requests": pull_requests, "direct": direct, "ambiguous": ambiguous}
         self.record = {**facts, "inspected": digest(facts)}
         self.save()
@@ -759,7 +780,7 @@ class Release:
             raise Stop("The notes don't use the release headings.",
                        "Use `## Breaking`, `## Added`, `## Fixed` and `## Changed`, once each, in this order.",
                        headings=listing(headings, 20))
-        return min((HEADINGS[name] for name in headings), key=("breaking", "feature", "other").index), headings[0]
+        return HEADINGS[headings[0]], headings[0]
 
     def choose_version(self, given, last, change, heading):
         """Return the version and the reason for its number."""
@@ -773,21 +794,21 @@ class Release:
             if not version:
                 raise Stop(f"{safe(given['version'])} is not a full SemVer version.",
                            "Give a version such as 1.5.0 or 1.5.0-rc.1.")
-            if last and version.rank < last.rank:
-                self.warnings.append(f"{version} is lower than the last version, {last.tag}.")
-            return version._replace(prefix=prefix), "you chose this version"
-        core = next_core(last, change) if last else (0, 1, 0)
-        reason = (f"the biggest change since {last.tag} is under {heading}" if last else "it is the first release")
-        if label:
-            count = re.fullmatch(re.escape(label) + r"\.(\d+)", last.pre) if last and last.core == core else None
-            version = Version(core, f"{label}.{int(count[1]) + 1 if count else 1}", "", prefix)
-            if last and version.rank < last.rank:
-                self.warnings.append(f"{version} is lower than the last version, {last.tag}.")
-            return version, reason
-        if core == (1, 0, 0):
+            version, reason = version._replace(prefix=prefix), "you chose this version"
+            named = isinstance(wanted, str) and not version.pre
+        else:
+            version = Version(next_core(last, change) if last else (0, 1, 0), "", "", prefix)
+            reason = f"the biggest change since {last.tag} is under {heading}" if last else "it is the first release"
+            named = bool(label)
+        if named and label:
+            count = re.fullmatch(re.escape(label) + r"\.(\d+)", last.pre) if last and last.core == version.core else None
+            version = version._replace(pre=f"{label}.{int(count[1]) + 1 if count else 1}")
+        elif "version" not in given and version.core == (1, 0, 0):
             raise Stop(f"The next version is {prefix}1.0.0, which only the user can ask for.",
                        "Ask whether to release it, then propose again with that `version`.")
-        return Version(core, "", "", prefix), reason
+        if last and version.rank < last.rank:
+            self.warnings.append(f"{version} is lower than the last version, {last.tag}.")
+        return version, reason
 
     def attribute(self, given):
         """Return the pull requests and direct commits to cover, with every ambiguous commit resolved."""
@@ -875,7 +896,8 @@ class Release:
         notes = given["notes"].strip()
         change, heading = self.check_notes(notes)
         missing = self.unmentioned(notes, given)
-        last = parse_version(record["last"]) if record["last"] else None
+        last = record["last"] and (parse_version(record["last"]) or parse_short_tag(record["last"]))
+        self.warnings += record["warnings"]
         version, reason = self.choose_version(given, last, change, heading)
         if self.remote_tag(version.tag) or self.find_release(version.tag):
             raise Stop(f"{version.tag} already exists on GitHub as a tag, release or draft.",
@@ -895,8 +917,6 @@ class Release:
         attachments = [self.attachment(path) for path in given.get("attachments", [])]
         if len({Path(item["path"]).name for item in attachments}) < len(attachments):
             raise Stop("Two attachments have the same file name.", "Rename one of them.")
-        others = [path for path in files.others
-                  if str(version) not in Path(path).read_bytes().decode("utf-8", "replace")]
         record.update(tag=version.tag, version=str(version), notes=notes, version_files=paths, changes=changes,
                       prerelease=bool(version.pre or given.get("prerelease")), attachments=attachments)
         record["state"] = digest([record[key] for key in (
@@ -907,7 +927,7 @@ class Release:
             commit=record["head"], version_commit=f"Release {version.tag}" if changes else None,
             version_changes=changes, attachments=[{"path": safe(item["path"]), "size": item["size"]}
                                                   for item in attachments],
-            unmentioned=missing, other_version_files=others, warnings=self.warnings)
+            unmentioned=missing, other_version_files=files.others, warnings=self.warnings)
 
     # Publication
 
@@ -962,7 +982,7 @@ class Release:
                 self.adopt()  # An earlier run was interrupted right after the commit.
                 target = record["commit"]
             if record.get("commit") and self.main != head and is_ancestor(target, self.main):
-                record["pushed"] = True
+                self.pushed(target)
         committing = bool(record["changes"]) and not record.get("commit")
         if (release or tagged) and (committing or bool(record["changes"]) and not record.get("pushed")
                                     or tagged not in (None, target)):
@@ -970,7 +990,7 @@ class Release:
                        "Remove it or choose another version, then run /to-github-release again.", points_to=tagged)
         if release:
             self.require_ours(release, target)
-        published = bool(release) and not release["draft"]
+        published = record["published"] = bool(release) and not release["draft"]
         if record.get("pushed") or published:
             if not is_ancestor(target, self.main):
                 raise Stop("main on GitHub no longer contains the release commit.", AGAIN, commit=target)
@@ -1003,8 +1023,28 @@ class Release:
         return self.verify(target)
 
     def undo(self):
-        return (f"Run `git reset --keep {self.record['head'][:7]}` to drop the local version commit, "
-                "then run /to-github and /to-github-release again.")
+        """Return how to drop the unpushed version commit without losing later local commits."""
+        head, current = self.record["head"], git("rev-parse", "HEAD")
+        commit = self.record.get("commit")
+        if git("rev-list", f"{head}..{current}").split() == [current]:
+            drop = f"Run `git reset --keep {head[:7]}` to drop the local version commit, then run"
+        elif commit and is_ancestor(commit, current):
+            drop = (f"Local commits follow the version commit. Run `git rebase --onto {head[:7]} {commit[:7]}` "
+                    "to drop only the version commit, then run")
+        else:
+            drop = "Review the local commits, then run"
+        return f"{drop} /to-github and /to-github-release again."
+
+    def untagged(self):
+        """Return the link of a version commit that is on main without its release."""
+        record = self.record or {}
+        if record.get("pushed") and not record.get("published"):
+            return f"https://github.com/{self.name}/commit/{record['commit']}"
+        return None
+
+    def pushed(self, target):
+        self.record["pushed"] = True
+        self.finish("push version commit", f"Pushed version commit {target[:7]} to main")
 
     def commit_version(self):
         record = self.record
@@ -1050,6 +1090,9 @@ class Release:
                          f"{target}:{MAIN}")
         tip = git("ls-remote", "origin", MAIN).split("\t")[0]
         if tip != target:
+            self.fetch()
+            if is_ancestor(target, self.main):
+                return self.pushed(target)  # The push landed, and someone else pushed right after it.
             if re.search(PROTECTION, result.stderr, re.I):
                 branch = f"release-{self.record['version']}"
                 raise Stop("Protection rules rejected the push to main: " + safe(result.stderr.strip())[-400:],
@@ -1059,8 +1102,7 @@ class Release:
             if tip != self.record["head"]:
                 raise Stop("main changed on GitHub before the push.", self.undo(), remote=tip)
             raise Failure("git push failed: " + safe(result.stderr.strip())[-600:])
-        self.record["pushed"] = True
-        self.finish("push version commit", f"Pushed version commit {target[:7]} to main")
+        self.pushed(target)
 
     def wait_for_ci(self, target, fresh):
         """Wait for CI on the version commit. An unchanged main only needs one check."""
@@ -1080,14 +1122,13 @@ class Release:
             if state in ("FAILURE", "ERROR"):
                 problem = "CI failed"
             elif not state and elapsed >= CI_START:
-                problem = "No check started within 5 minutes"
+                problem = f"No check started within {CI_START // 60} minutes"
             elif elapsed >= CI_LIMIT:
-                problem = "CI did not finish within 30 minutes"
+                problem = f"CI did not finish within {CI_LIMIT // 60} minutes"
             if problem:
                 raise Stop(f"{problem} on version commit {target[:7]}, which is on main without a tag.",
                            f"Once CI passes on that commit, {self.resume()}. If a fix needs new commits, "
                            "run /to-github-release without a state after they are on main.",
-                           untagged_commit=f"https://github.com/{self.name}/commit/{target}",
                            failed=failed, running=running)
 
     def create(self, target):
@@ -1115,6 +1156,7 @@ class Release:
             if missing:
                 run("gh", "release", "upload", tag, "-R", self.name, "--clobber", *missing)
             run("gh", "release", "edit", tag, "-R", self.name, "--draft=false", "--target", target)
+        record["published"] = True
         self.finish("publish release", f"Published {tag}")
 
     def verify(self, target):
@@ -1159,7 +1201,7 @@ class Release:
         self.record = record
         if self.options.proposal:
             return self.propose()
-        self.done = record.get("done", [])
+        self.done, self.remaining = record.get("done", []), record.get("remaining", [])
         return self.publish()
 
 
@@ -1184,7 +1226,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     signal.signal(signal.SIGTERM, interrupt)
     release = Release(options)
-    progress = lambda: {"done": release.done, "remaining": release.remaining}
+    progress = lambda: {"done": release.done, "remaining": release.remaining, "untagged_commit": release.untagged()}
     try:
         return report("ok", 0, **release.execute(), **progress(), warnings=release.warnings)
     except Decision as decision:

@@ -63,7 +63,7 @@ Add these fields only when they apply:
 | Field | Value |
 | --- | --- |
 | `version` | The version the user gave, which wins over the calculated one. `1.0.0` happens only when the user asks for it. |
-| `prerelease` | The name of the pre-release the user asked for, such as `"rc"`, or `true`. |
+| `prerelease` | The name of the pre-release the user asked for, such as `"rc"`, or `true`. The helper adds and counts the suffix. |
 | `attachments` | The paths of the files the user named. |
 | `attribution` | `{"<commit>": <pull request number> or "direct"}`, covering every `ambiguous` commit. |
 | `version_files` | The `version_files` to update. By default the helper updates all of them and their lockfiles. Leave out a file that doesn't hold the project's own version. |
@@ -71,7 +71,7 @@ Add these fields only when they apply:
 This changes nothing in the project or on GitHub. Before asking for approval, settle two results:
 
 - `unmentioned` lists changes and closed issues the notes leave out. Add each one and propose again, unless it only sets a release's version.
-- `other_version_files` lists files that lack the new version and that the helper can't update. If one holds the project's own version, stop as in **Stops**. The fix is to set the version on a branch, run `/to-pr`, and run `/to-github-release` again once it is merged.
+- `other_version_files` lists files that may hold a version the helper can't update. Check these, and look for any other tracked file that holds the project's own version, such as a nested manifest or a `__version__` in code. If one still has an old version, stop as in **Stops**. The fix is to set the version on a branch, run `/to-pr`, and run `/to-github-release` again once it is merged.
 
 ## Approval
 
