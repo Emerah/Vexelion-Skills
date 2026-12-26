@@ -49,14 +49,14 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
 
 - **GitHub operations.**
   [Publication and sync](skills/to-github/SKILL.md)
-  transfer commits.
+  transfer commits. Its [transfer script](skills/to-github/scripts/transfer.py)
+  checks, scans, commits, transfers and verifies.
   [Pull requests](skills/to-pr/SKILL.md) publish a branch
   for review. [Merging](skills/merge-pr/SKILL.md) settles
   every Claim, then merges and syncs `main`.
   [Releases](skills/to-github-release/SKILL.md) publish a
   tag and notes from a passing `main`.
-  **Planned:** bundled scripts handle repository checks,
-  transfers, Claim collection and replies,
+  **Planned:** bundled scripts handle Claim collection and replies,
   merge operations, CI polling and release publication.
 
 ## Invariants
@@ -111,9 +111,15 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
   through its own instructions. Bash handles straightforward
   command sequences and Python handles complex processing.
   `not yet enforced`
-- **Planned:** scripts keep intermediate output local and
-  return concise structured results, relevant evidence and
-  recovery information.
+- Scripts keep intermediate output local and print one JSON
+  object. `/to-github` sets the format for the planned scripts.
+  `status` is `ok` or `decision` (exit 0), `stop` for a failed
+  check (exit 3) or `error` for an unexpected failure (exit 1).
+  Bad usage exits 2. `stop` and `error` carry `problem` and `fix`,
+  plus `done` and `remaining` after partial progress.
+  A `decision` returns a `state` fingerprint of what was reviewed.
+  The script applies the choice only while that state still matches.
+  Prerequisites are checked first and also reported as `stop`.
   `not yet enforced`
 - **Planned:** offline tests exercise installed script commands
   against temporary workspaces and simulated external services,
