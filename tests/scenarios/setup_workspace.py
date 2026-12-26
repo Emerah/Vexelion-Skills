@@ -196,6 +196,37 @@ def dirty(f):
     check(base == f.git("rev-parse", "HEAD") == tip(f, "main"), "Transferred unrelated edits")
 
 
+def local_recovery(f):
+    initialize(f)
+    guide = (TEMPLATES / "AGENTS.md").read_text()
+    architecture = (TEMPLATES / "ARCHITECTURE.md").read_text() + "\nKeep this project note.\n"
+    (f.path / "ARCHITECTURE.md").write_text(architecture)
+    (f.path / "CLAUDE.md").write_text(guide.split("signatures")[0])
+    (f.path / "SELF_LEARNING.md").touch()
+    f.commit("Interrupted local setup")
+
+    request = ("Local setup only. Run initialization checks, file preparation, optional licensing "
+               "and Living document seeding. Skip publication, Matt's configuration and sync. "
+               "Do not use GitHub, network, remotes or commits. Keep replies brief.")
+    f.invoke(request, reply=licensing(f))
+    check_license(f, {"LICENSE": MIT})
+    check_link(f, "AGENTS.md", "CLAUDE.md")
+    expected = {"CLAUDE.md": guide, "ARCHITECTURE.md": architecture,
+                "README.md": f"# {f.path.name}\n", ".gitignore": ".DS_Store\n"}
+    for name in ("CODING_STANDARDS.md", "SELF_LEARNING.md"):
+        expected[name] = (TEMPLATES / name).read_text()
+    for name, content in expected.items():
+        check((f.path / name).read_text() == content, f"Unexpected {name}")
+    check(not (f.path / ".vexelion-license.tmp").exists(), "Leftover license draft")
+    check(not f.git("remote"), "Unexpected remote")
+    f.commit("Record recovered files")
+    head = f.git("rev-parse", "HEAD")
+    f.invoke(request)
+    changes = f.git("status", "--porcelain")
+    check(not changes, f"Local rerun changed {changes}")
+    check(not f.git("remote") and head == f.git("rev-parse", "HEAD"), "Unexpected Git changes")
+
+
 def rerun(f):
     initialize(f)
     (f.path / "intro.md").write_text("# My introduction\n")

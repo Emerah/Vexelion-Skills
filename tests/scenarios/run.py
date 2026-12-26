@@ -33,6 +33,7 @@ CASES = {
     "setup-vexelion-workspace/environment": (setup.environment, "local", ()),
     "setup-vexelion-workspace/layering": (setup.layering, "local", ()),
     "setup-vexelion-workspace/dirty": (setup.dirty, "workspace", setup.DEPENDENCIES),
+    "setup-vexelion-workspace/local-recovery": (setup.local_recovery, "local", setup.DEPENDENCIES),
     "setup-vexelion-workspace/rerun": (setup.rerun, "workspace", setup.DEPENDENCIES),
     "setup-vexelion-workspace/publish": (setup.publish, "publication", setup.DEPENDENCIES),
     "setup-vexelion-workspace/merge": (setup.merge, "workspace", setup.DEPENDENCIES),

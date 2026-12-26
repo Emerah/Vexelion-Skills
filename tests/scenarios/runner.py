@@ -386,12 +386,13 @@ class Fixture:
                     *(["--add-dir", self.temp] if self.skill == "milestone-review" else []),
                     "--permission-mode", "dontAsk", "--allowedTools",
                     "Read", "Glob", "Grep", "Skill", "Edit", "Write", "Bash(git:*)"]
+            if self.skill == "setup-vexelion-workspace":
+                helper = "bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh"
+                args += [f"Bash({helper})", f"Bash({helper} license)"]
             if self.repo and self.skill in ("to-github", "setup-vexelion-workspace"):
                 args += ["Bash(gh api user:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
                 if self.skill == "setup-vexelion-workspace":
                     args += ["Bash(gh label list:*)", "Bash(gh label create:*)",
-                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)",
-                             "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license LICENSE.md)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh license LICENSE)",
                              "Bash(bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh cleanup-license)",
@@ -443,10 +444,13 @@ class Fixture:
 
             def turn(text):
                 if self.session:
-                    self.agent(*args, "resume", "--json", "-o", result, self.session, text)
+                    events = self.agent(*args, "resume", "--json", "-o", result, self.session, text)
                 else:
                     events = self.agent(*args, "--json", "-o", result, text)
                     self.session = next(e["thread_id"] for e in events if e["type"] == "thread.started")
+                for event in events:
+                    if event.get("type") == "turn.completed" and event.get("usage"):
+                        print("Codex usage", event["usage"], flush=True)
                 return result.read_text().strip()
 
         output = turn(prompt)
