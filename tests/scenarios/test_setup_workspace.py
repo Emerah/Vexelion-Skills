@@ -31,6 +31,29 @@ class SetupChecks(unittest.TestCase):
         self.f.git("remote", "add", "origin", root / "origin.git")
         self.path = self.f.path
 
+    def test_local_recovery_detects_duplicate_on_second_pass(self):
+        self.f.git("remote", "remove", "origin")
+
+        def invoke(request, reply=()):
+            if not reply:
+                with (self.path / "CLAUDE.md").open("a") as guide:
+                    guide.write("## Architecture\n")
+                return
+            choose, details, preview = reply
+            choose("Which license or skip?")
+            details("Copyright year and holder?")
+            self.assertEqual(preview(MIT + "Create LICENSE? (yes/no)"), "yes")
+            (self.path / "LICENSE").write_text(MIT)
+            (self.path / "README.md").write_text("# project\n")
+            (self.path / ".gitignore").write_text(".DS_Store\n")
+            (self.path / "AGENTS.md").symlink_to("CLAUDE.md")
+            for name in ("AGENTS.md", "CODING_STANDARDS.md", "SELF_LEARNING.md"):
+                (self.path / name).write_bytes((setup.TEMPLATES / name).read_bytes())
+
+        self.f.invoke = invoke
+        with self.assertRaisesRegex(AssertionError, "rerun.*CLAUDE.md"):
+            setup.local_recovery(self.f)
+
     def test_first_publication_rejects_legacy_empty_instructions(self):
         self.f.git("remote", "remove", "origin")
         for template in setup.TEMPLATES.glob("*.md"):

@@ -244,6 +244,17 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.run_agent(sys.executable, "-c", "import time; time.sleep(60)", timeout=1)
 
+    def test_local_claude_can_prepare_files_without_github_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("runner.run_agent") as agent:
+            fixture = runner.Fixture(Path(tmp), "claude", setup_workspace.SKILL, (), None)
+            agent.return_value = json.dumps(dict(type="result", result="Done"))
+            fixture.invoke()
+            args = agent.call_args.args
+            helper = "bash .agents/skills/setup-vexelion-workspace/scripts/prepare-workspace.sh"
+            self.assertIn(f"Bash({helper})", args)
+            self.assertIn(f"Bash({helper} license)", args)
+            self.assertFalse(any(str(arg).startswith("Bash(gh ") for arg in args))
+
     def test_replies_resume_same_session_in_order(self):
         for harness in runner.HARNESSES:
             for reply, expected in (("yes", ["yes"]), ("no", ["no"]),

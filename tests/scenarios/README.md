@@ -20,6 +20,14 @@ python3.12 tests/scenarios/run.py to-pr/dirty --paid-release --harness both
 
 Use `--harness claude` or `--harness codex` for one session. The runner requires an exact `skill/case` and resumes that session for follow-up requests and replies. Publication cases also require `--publication`.
 
+## v0.2.0 live checks
+
+Three sessions are accounted for, including one explicitly approved exception to the two-session limit. No retries remain.
+
+- Claude Code publication was interrupted after startup. Two fixture failures occurred before session startup. See [PR #48](https://github.com/Emerah/Vexelion-Skills/pull/48).
+- Codex passed `setup-vexelion-workspace/local-recovery` in 68 seconds in one post-release session. The final usage report showed 236,341 input tokens (211,440 cached) and 1,811 output tokens. The case checked local file creation, interrupted setup, preservation of a project note, MIT approval and a clean second pass. It skipped publication, Matt's configuration and sync.
+- Claude Code passed the same `setup-vexelion-workspace/local-recovery` case in 77 seconds in the additional post-release session. The runner allowed the local preparation and license commands without granting GitHub CLI permissions. The second pass left the working tree clean and HEAD unchanged.
+
 ## Fixtures and access
 
 | Fixture | GitHub | Use for |
