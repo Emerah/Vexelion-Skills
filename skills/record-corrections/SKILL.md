@@ -1,7 +1,6 @@
 ---
 name: record-corrections
-description: Record a session's corrections, or a rule you state, in the right project document.
-disable-model-invocation: true
+description: Propose updates to project guidance when the user corrects an agent mistake, states a reusable project rule, or asks to review a session for corrections.
 ---
 
 Turn corrections into entries in the **Living documents**, the project references `AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md` and `SELF_LEARNING.md`. Propose every entry in chat and write only what the user picks.
@@ -14,7 +13,7 @@ When a precondition fails, stop before changing anything and print two lines: `<
 
 ## Collect
 
-- **The user stated a rule with the command**. That rule is the only candidate. Sweep the session too only if asked.
+- **The user corrected a mistake or stated a rule**. Consider only the corrections and rules in that message. Sweep the session too only if asked.
 - **Otherwise, sweep a session**: the current one, or the one the user names. Read a named session, or turns lost to compaction, from the harness's logs (Claude Code: `~/.claude/projects/`, Codex: `~/.codex/sessions/`). If a named session can't be found, ask for its ID or path.
 
 Go through every user turn for corrections, and every failed approach of your own to the environment. The sweep is done when each one is a candidate, including those acknowledged or fixed at the time.

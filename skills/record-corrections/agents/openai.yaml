@@ -1,5 +1,5 @@
 interface:
   display_name: "Record Corrections"
-  short_description: "Record a session's corrections, or a rule you state, in the right project document."
+  short_description: "Propose updates to project guidance when the user corrects an agent mistake, states a reusable project rule, or asks to review a session for corrections."
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true
