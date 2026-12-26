@@ -4,8 +4,7 @@
 
 Vexelion prepares a Git workspace and installs two skill packs.
 Claude Code and Codex run the same project workflows.
-The [workflow guide](README.md) shows how users move from a
-spec through delivery.
+The [README](README.md) covers requirements, installation and the skills in the Vexelion pack.
 
 ## Codemap
 
