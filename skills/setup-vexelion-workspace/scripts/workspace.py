@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 from urllib.parse import quote
+import uuid
 
 SKILL = Path(__file__).resolve().parent.parent
 PREPARE = SKILL / "scripts/prepare-workspace.sh"
@@ -32,7 +33,7 @@ CONFIGURATION = {"docs/agents/issue-tracker.md": "issue-tracker-github.md",
 TRIAGE = "docs/agents/triage-labels.md"
 ROLES = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
 RENAMES = {"CONTEXT.md": "GLOSSARY.md", "CONTEXT-MAP.md": "GLOSSARY-MAP.md"}
-LICENSE_DRAFT, TEMPORARY = ".vexelion-license.tmp", ".vexelion-setup.tmp"
+LICENSE_DRAFT = ".vexelion-license.tmp"
 LICENSE_FILE = re.compile(r"(?:(?:un)?licen[sc]es?|copying)(?:[-_.].*)?$(?<!\.py)(?<!\.[jt]s)(?<!\.[jt]sx)(?<!\.go)(?<!\.rs)"
                           r"(?<!\.rb)(?<!\.sh)(?<!\.java)(?<!\.yml)(?<!\.yaml)(?<!\.json)(?<!\.toml)", re.I)
 LICENSE_TERMS = {
@@ -239,12 +240,15 @@ def target(name):
     return str(real.relative_to(root))
 
 
-def replace(path, before, create):
+def scratch(path):
+    """Name a new file beside a path, so that no existing file is ever reused."""
+    return Path(path).with_name(f".vexelion-setup.{uuid.uuid4().hex}.tmp")
+
+
+def replace(path, before, temporary, create):
     """Put new content at a path if it still holds what was reviewed."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(TEMPORARY)
-    temporary.unlink(missing_ok=True)
     try:
         create(temporary)
         if digest(path) != before:
@@ -254,9 +258,10 @@ def replace(path, before, create):
         temporary.unlink(missing_ok=True)
 
 
-def write(path, before, text):
+def write(path, before, text, temporary):
     def create(temporary):
-        temporary.write_bytes(text.encode())
+        with temporary.open("xb") as file:
+            file.write(text.encode())
         if Path(path).exists():
             shutil.copymode(path, temporary)
 
@@ -265,7 +270,7 @@ def write(path, before, text):
             raise Stop(f"{safe(path)} changed during setup.", f"Review the file, then {AGAIN}.")
         Path(path).write_bytes(text.encode())
     else:
-        replace(path, before, create)
+        replace(path, before, temporary, create)
 
 
 # Markdown. Seeds are compared with the templates by section.
@@ -323,32 +328,25 @@ def cut_off(text):
     return None
 
 
-def generated_spans(text, configured=True):
-    """Return the parts of a guide that setup or Matt's configuration wrote."""
+def generated_spans(text, blocks=()):
+    """Return the parts of a guide that setup wrote. Blocks are digests of the Agent skills sections it added."""
     seed = template("AGENTS.md")
     seeds = {title: seed[start:end].strip() for title, start, end in sections(seed)}
     cut = cut_off(text)
     limit = cut[0] if cut else len(text)
     spans = [(start, end) for title, start, end in sections(text[:limit])
              if text[start:end].strip() == seeds.get(title)
-             or configured and title == "Agent skills" and generated_block(text[start:end])]
+             or title == "Agent skills" and checksum(text[start:end].strip()) in blocks]
     return spans + ([(limit, len(text))] if cut else [])
 
 
-def generated_block(block):
-    parts = sections(block, 3)
-    return bool(parts) and not block[:parts[0][1]].partition("\n")[2].strip() and all(
-        title in ("Issue tracker", "Triage labels", "Domain docs") and "docs/agents/" in block[start:end]
-        for title, start, end in parts)
-
-
-def generated(name, text, configured=True):
+def generated(name, text, blocks=()):
     """Tell whether a Living document holds nothing the user wrote."""
     text = text.replace("\r\n", "\n")
     if name in HEADERS:
         return template(name).startswith(text) or text.strip() == template(name).strip()
     position, rest = 0, ""
-    for start, end in sorted(generated_spans(text, configured)):
+    for start, end in sorted(generated_spans(text, blocks)):
         rest += text[position:start]
         position = end
     return not (rest + text[position:]).strip()
@@ -429,6 +427,7 @@ class Setup:
         except FileNotFoundError:
             self.record = {"done": [], "declined": {}, "written": {}}
         self.phase = self.record.get("phase", 0)
+        self.blocks = self.record.setdefault("blocks", [])
 
     def enter(self, phase):
         """Record how far setup got, so a stop on a later run reports only what is left."""
@@ -495,6 +494,9 @@ class Setup:
 
     def check_state(self):
         """Validate everything setup may write to, before the first write."""
+        if "temporary" in self.record:  # An interrupted write left it.
+            Path(self.record.pop("temporary")).unlink(missing_ok=True)
+            self.save()
         for name in (*GUIDES, *HEADERS, *CONFIGURATION):
             path = target(name)
             if Path(path).is_file():
@@ -559,7 +561,7 @@ class Setup:
         changes = {}
         for field in run("git", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames",
                          "--ignore-submodules=none").split("\0"):
-            if field and Path(field[3:]).name != TEMPORARY:
+            if field:
                 changes[field[3:]] = field[:2]
         foreign = [path for path, code in changes.items()
                    if "U" in code or (code[0] not in " ?" and code[1] != " ")
@@ -586,7 +588,7 @@ class Setup:
             return False
         # Without a record, only seeds are recognizable. A changed Agent skills block may be an edit.
         committed = attempt("git", "show", f"HEAD:{path}")
-        return generated(name, read(path), False) and (
+        return generated(name, read(path)) and (
             untracked or committed.returncode == 0 and generated(name, committed.stdout))
 
     # Plans. An operation records the content it replaces, so a rerun knows if it is done or out of date.
@@ -635,11 +637,15 @@ class Setup:
             if kind == "license":
                 self.expect("LICENSE.md", None)
                 self.expect(LICENSE_DRAFT, operation["after"])
+            if operation.get("block"):
+                self.blocks.append(operation["block"])
+            temporary = scratch(path)
+            self.record["temporary"] = str(temporary)
             self.save()
         if kind == "write":
-            write(path, operation["before"], operation["text"])
+            write(path, operation["before"], operation["text"], temporary)
         elif kind == "link":
-            replace(path, operation["before"], lambda temporary: temporary.symlink_to(operation["target"]))
+            replace(path, operation["before"], temporary, lambda link: link.symlink_to(operation["target"]))
         elif kind == "rename":
             os.rename(operation["source"], path)
         elif kind == "cleanup":
@@ -649,7 +655,7 @@ class Setup:
                 run("bash", str(PREPARE), "cleanup-license")
             else:
                 if digest(LICENSE_DRAFT) is None:
-                    write(LICENSE_DRAFT, None, operation["text"])
+                    write(LICENSE_DRAFT, None, operation["text"], temporary)
                 run("bash", str(PREPARE), "license", *filter(None, [operation["placeholder"]]))
         if self.standing(operation) != "done":
             raise Failure(f"{safe(path)} does not match the approved change after writing.")
@@ -661,8 +667,6 @@ class Setup:
             return
         standings = [self.standing(operation) for operation in plan["operations"]]
         if "stale" in standings:
-            for operation in plan["operations"]:
-                Path(operation["path"]).with_name(TEMPORARY).unlink(missing_ok=True)
             del self.record["approved"]
             self.save()
             stale = [entry["path"] for entry, standing in zip(plan["operations"], standings) if standing == "stale"]
@@ -671,6 +675,7 @@ class Setup:
         for operation, standing in zip(plan["operations"], standings):
             if standing == "pending":
                 self.apply(operation)
+            self.record.pop("temporary", None)
             self.finish(operation["description"])
             self.save()
         self.record["applied"] = self.record.pop("approved")["state"]
@@ -736,7 +741,7 @@ class Setup:
         def holds(text, part):
             whole = f"\n{text}\n"
             return (not part.strip() or f"\n{part.rstrip(chr(10))}\n" in whole
-                    or generated("AGENTS.md", part) and text.startswith(part))
+                    or generated("AGENTS.md", part, self.blocks) and text.startswith(part))
 
         if not (first + second).strip():
             merged = template("AGENTS.md")
@@ -923,9 +928,12 @@ class Setup:
                 added.append(addition)
                 return result
 
-            text = lines_as(read(guide), edit)
+            current = read(guide)
+            text = lines_as(current, edit)
+            # Only a section that came whole from this proposal counts as setup output later.
+            whole = None if section(current, "Agent skills") else checksum(block.replace("\r\n", "\n").strip())
             operations.append({"kind": "write", "path": guide, "before": digest(guide), "after": checksum(text),
-                               "text": text, "description": f"Configured the skills in {guide}"})
+                               "text": text, "block": whole, "description": f"Configured the skills in {guide}"})
             additions.setdefault(added[0], []).append(guide)
         operations += [{"kind": "label", "path": label, "repository": self.name,
                         "description": f"Created label {label}"} for label in labels]
@@ -983,7 +991,7 @@ class Setup:
                 added = addition[0]
             if text != current:
                 found.append((path, current, text, added,
-                              bool(current.strip()) and not generated(name, current)))
+                              bool(current.strip()) and not generated(name, current, self.blocks)))
         return found
 
     def seed(self):
@@ -1068,7 +1076,7 @@ class Setup:
         result.update(done=self.record["done"], skipped=list(self.record["declined"]),
                       license_terms=self.license_terms(), project_files=self.project_files(), notes=self.notes)
         if self.options.local:  # A later full run still has to recognize this output.
-            self.record = {"done": [], "declined": {}, "written": self.record["written"]}
+            self.record = {"done": [], "declined": {}, "written": self.record["written"], "blocks": self.blocks}
             self.save()
         else:
             self.file.unlink(missing_ok=True)
