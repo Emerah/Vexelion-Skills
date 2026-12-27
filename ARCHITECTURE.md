@@ -57,8 +57,10 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
   [merge script](skills/merge-pr/scripts/merge.py) gathers Claims,
   posts prepared outcomes, merges and cleans up.
   [Releases](skills/to-github-release/SKILL.md) publish a
-  tag and notes from a passing `main`.
-  **Planned:** bundled scripts handle CI polling and release publication.
+  tag and notes from a passing `main`. Its
+  [release script](skills/to-github-release/scripts/release.py) gathers
+  the changes, calculates the version, waits for CI, publishes the
+  approved proposal and verifies the tag.
 
 ## Invariants
 
