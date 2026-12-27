@@ -25,7 +25,7 @@ MATT = Path(".agents/skills/setup-matt-pocock-skills")
 GUIDES = ("AGENTS.md", "CLAUDE.md")
 HEADERS = ("ARCHITECTURE.md", "CODING_STANDARDS.md", "SELF_LEARNING.md")
 # An entry in the document's own format shows that its header was adapted, not lost.
-ESTABLISHED = {"ARCHITECTURE.md": r"enforced by|not yet enforced", "CODING_STANDARDS.md": r"\*\*Added\*\*:",
+ESTABLISHED = {"ARCHITECTURE.md": r"`(?:enforced by|not yet enforced)\b", "CODING_STANDARDS.md": r"\*\*Added\*\*:",
                "SELF_LEARNING.md": r"\*\*(?:What went wrong|Correct approach)\*\*:"}
 CONFIGURATION = {"docs/agents/issue-tracker.md": "issue-tracker-github.md",
                  "docs/agents/triage-labels.md": "triage-labels.md", "docs/agents/domain.md": "domain.md"}
@@ -33,7 +33,8 @@ TRIAGE = "docs/agents/triage-labels.md"
 ROLES = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
 RENAMES = {"CONTEXT.md": "GLOSSARY.md", "CONTEXT-MAP.md": "GLOSSARY-MAP.md"}
 LICENSE_DRAFT, TEMPORARY = ".vexelion-license.tmp", ".vexelion-setup.tmp"
-LICENSE_FILE = re.compile(r"(?:(?:un)?licen[sc]es?|copying)(?:[-_.](?!(?:py|js|ts|go|rs|rb|sh|java|ya?ml|json)$).*)?$", re.I)
+LICENSE_FILE = re.compile(r"(?:(?:un)?licen[sc]es?|copying)(?:[-_.].*)?$(?<!\.py)(?<!\.[jt]s)(?<!\.[jt]sx)(?<!\.go)(?<!\.rs)"
+                          r"(?<!\.rb)(?<!\.sh)(?<!\.java)(?<!\.yml)(?<!\.yaml)(?<!\.json)(?<!\.toml)", re.I)
 LICENSE_TERMS = {
     "package.json": r'"licenses?"\s*:\s*(?:"[^"]|[\[{])', "composer.json": r'"license"\s*:\s*(?:"[^"]|\[)',
     "pyproject.toml": r"""(?m)^\s*license\s*=\s*(?!""|'')\S|^\[project\.license\]|License ::""",
@@ -196,7 +197,7 @@ def listing(items, limit):
     return shown + [f"and {len(items) - limit} more"] if len(items) > limit else shown
 
 
-# Files. Every write replaces the whole file at once, so an interruption can't truncate it.
+# Files. Writes replace the whole file at once, except through hard links, so an interruption can't truncate it.
 
 def checksum(text):
     return hashlib.sha256(text.encode()).hexdigest()
@@ -224,7 +225,7 @@ def target(name):
     root, path = Path.cwd().resolve(), Path(name)
     real = Path(os.path.realpath(path))
     fix = f"Repair or remove it, then {AGAIN}."
-    if root not in real.parents or ".git" in real.relative_to(root).parts:
+    if root not in real.parents or ".git" in str(real.relative_to(root)).lower().split(os.sep):
         raise Stop(f"{name} points outside the workspace.", fix)
     if path.is_symlink() and not path.exists():
         raise Stop(f"{name} is a broken link.", fix)
@@ -427,6 +428,13 @@ class Setup:
             self.record = json.loads(self.file.read_text())
         except FileNotFoundError:
             self.record = {"done": [], "declined": {}, "written": {}}
+        self.phase = self.record.get("phase", 0)
+
+    def enter(self, phase):
+        """Record how far setup got, so a stop on a later run reports only what is left."""
+        if phase > self.phase:
+            self.phase = self.record["phase"] = phase
+            self.save()
 
     def save(self):
         temporary = self.file.with_suffix(".tmp")
@@ -439,7 +447,11 @@ class Setup:
 
     def progress(self):
         done = self.record["done"] if self.record else []
-        return {"done": done, "remaining": PHASES[self.phase:] if done else []}
+        if not done:
+            return {}
+        plan = self.record.get("approved") or {"operations": []}
+        waiting = [entry["path"] for entry in plan["operations"] if entry["description"] not in done]
+        return {"done": done, "remaining": PHASES[self.phase:], "unapplied": listing(waiting, 50)}
 
     def finish(self, description):
         if description not in self.record["done"]:
@@ -487,6 +499,10 @@ class Setup:
             path = target(name)
             if Path(path).is_file():
                 read(path)
+        approved = (self.record.get("approved") or {"operations": []})["operations"]
+        if os.path.lexists(LICENSE_DRAFT) and not any(
+                entry["kind"] == "license" and entry["after"] == digest(LICENSE_DRAFT) for entry in approved):
+            raise Stop(f"A leftover {LICENSE_DRAFT} needs review.", f"Move or delete it, then {AGAIN}.")
         if self.options.local:
             return
         login = attempt("gh", "api", "user", "--jq", ".login")
@@ -670,9 +686,10 @@ class Setup:
     def answer(self):
         """Turn the user's reply into approved operations and recorded refusals."""
         state, proposed = self.options.state, self.record.get("proposed")
-        if state in (self.record.get("applied"), (self.record.get("approved") or {}).get("state")):
-            return
         if not proposed or proposed["state"] != state:
+            # The same content can be proposed again, so an open proposal comes before an applied one.
+            if state in (self.record.get("applied"), (self.record.get("approved") or {}).get("state")):
+                return
             raise Stop("That state is not the last reviewed proposal.", f"Review it again: {AGAIN}.")
         step, choices, reply = proposed["step"], proposed["choices"], self.options.accept
         if reply in ("all", "none"):
@@ -682,6 +699,8 @@ class Setup:
         if not chosen <= set(range(1, len(choices) + 1)) or reply == "all" and not choices:
             raise Stop("The reply selects something the proposal doesn't contain.",
                        "Use the numbers of the listed items, `all` or `none`.")
+        if step == "choose-license" and chosen:
+            raise Stop("No license was chosen.", "Pass the choice with `--proposal`, or `--accept none` to skip.")
         if step == "configure" and not chosen:
             raise Stop("The configuration was declined, so setup can't continue.",
                        f"To review it again, {AGAIN}.")
@@ -741,25 +760,28 @@ class Setup:
         names = (*GUIDES, "README.md", ".gitignore", *HEADERS)
         before = {name: digest(name) for name in names}
         contents = {path: digest(path) for path in map(target, (*GUIDES, *HEADERS))}
-        run("bash", str(PREPARE))
-        for name in names:
-            if digest(name) != before[name]:
-                self.expect(name, digest(name))
-                self.finish(f"Linked {name} to {os.readlink(name)}" if Path(name).is_symlink()
-                            else f"{'Created' if before[name] is None else 'Filled'} {name}")
-        for path, content in contents.items():
-            if digest(path) != content:
-                self.expect(path, digest(path))
+        try:
+            run("bash", str(PREPARE))
+        finally:  # Account for what was written even when a later part failed.
+            for name in names:
+                if digest(name) != before[name]:
+                    self.expect(name, digest(name))
+                    self.finish(f"Linked {name} to {os.readlink(name)}" if Path(name).is_symlink()
+                                else f"{'Created' if before[name] is None else 'Filled'} {name}")
+            for path, content in contents.items():
+                if digest(path) != content:
+                    self.expect(path, digest(path))
+            self.save()
         blank = [name for name in (*GUIDES, *HEADERS) if Path(name).exists() and not Path(name).stat().st_size]
         if blank or not all(Path(name).is_file() for name in GUIDES):
             raise Failure("Some project guidance is still empty after preparation: " + ", ".join(blank or GUIDES))
-        self.save()
 
     # License
 
     @staticmethod
     def license_files():
-        return sorted(path.name for path in Path().iterdir() if LICENSE_FILE.match(path.name))
+        return sorted(path.name for path in Path().iterdir() if LICENSE_FILE.match(path.name)
+                      and (not path.is_dir() or path.name.lower() in ("license", "licenses")))
 
     def license_terms(self, without=()):
         """Return the files that already state license terms."""
@@ -771,8 +793,6 @@ class Setup:
         return found
 
     def license(self):
-        if os.path.lexists(LICENSE_DRAFT):
-            raise Stop(f"A leftover {LICENSE_DRAFT} needs review.", f"Move or delete it, then {AGAIN}.")
         terms, declined = self.license_terms(), self.record["declined"]
         empty = [name for name in self.license_files() if digest(name) == EMPTY]
         if ("LICENSE" in terms and "LICENSE.md" in empty and not Path("LICENSE").is_symlink()
@@ -783,8 +803,12 @@ class Setup:
                 self.propose("cleanup-license", [{"subject": "empty LICENSE.md", "operations": [operation]}],
                              remove="LICENSE.md")
             return
-        if terms or "license" in declined:
+        if terms and "license" in self.proposal:
+            raise Stop("The project already states license terms.", "Review the listed files. Setup never replaces "
+                       "existing terms.", paths=listing(terms, 10))
+        if terms or "license" in declined and "license" not in self.proposal:
             return
+        declined.pop("license", None)
         if len(empty) > 1 or not set(empty) <= {"LICENSE", "LICENSE.md"}:
             self.notes.append(f"No license was offered because of empty files: {', '.join(listing(empty, 10))}.")
             return
@@ -848,8 +872,13 @@ class Setup:
         documents = [path for path in CONFIGURATION
                      if path != TRIAGE or Path(".agents/skills/triage/SKILL.md").is_file()]
         absent = [path for path in documents if not Path(path).exists() or not read(path).strip()]
-        pointers = {guide: missing for guide in self.guides()
-                    if (missing := [path for path in documents if path not in read(guide)])}
+        pointers = {}
+        for guide in self.guides():
+            text = read(guide)
+            block = section(text, "Agent skills")
+            missing = [path for path in documents if not block or path not in text[block[1]:block[2]]]
+            if missing:
+                pointers[guide] = missing
         proposal = self.proposal.get("configuration")
         drafts = self.drafts(proposal, absent) if proposal is not None else {}
         labels = []
@@ -931,7 +960,7 @@ class Setup:
     # Seeds
 
     def seeds(self):
-        """Return (path, text, new text, Markdown added, user content) for each incomplete document."""
+        """Return (path, text, new text, Markdown added, has user content) for each incomplete document."""
         found, seen = [], set()
         for name in (*self.guides(), *HEADERS):
             path = target(name)
@@ -953,9 +982,8 @@ class Setup:
                 text = lines_as(current, edit)
                 added = addition[0]
             if text != current:
-                mine = name not in HEADERS and generated("AGENTS.md", current) \
-                    or name in HEADERS and (not current.strip() or generated(name, current))
-                found.append((path, current, text, added, not mine))
+                found.append((path, current, text, added,
+                              bool(current.strip()) and not generated(name, current)))
         return found
 
     def seed(self):
@@ -1011,28 +1039,39 @@ class Setup:
         self.carry_out()
         self.merge()
         self.prepare()
-        self.phase = 1
+        self.enter(1)
         self.license()
         result = {}
         if not self.options.local:
-            self.phase = 2
+            self.enter(2)
             if not self.origin:
                 raise Decision("publish", notes=self.notes)
-            self.phase = 3
+            self.enter(3)
             self.configure()
-        self.phase = 4
+        self.enter(4)
         self.seed()
         if not self.options.local:
-            self.phase = 5
+            self.enter(5)
             paths, head = self.check_edits(), git("rev-parse", "HEAD")
             result = {"repository": self.name, "branch": self.branch,
                       "url": f"https://github.com/{self.name}/tree/{quote(self.branch)}"}
             if paths or self.remote_tip() != head:
                 raise Decision("sync", **result, paths=listing(paths, 100), notes=self.notes)
             result["head"] = head
+            tracked = set(run("git", "ls-files", "-z").split("\0"))
+            ignored = [path for path in dict.fromkeys((*map(target, (*GUIDES, *HEADERS, *CONFIGURATION)),
+                                                       *GUIDES, *self.record["written"]))
+                       if os.path.lexists(path) and path not in tracked]
+            if ignored:
+                self.notes.append("Git ignores these files, so they were not published: "
+                                  + ", ".join(listing(ignored, 20)))
         result.update(done=self.record["done"], skipped=list(self.record["declined"]),
-                      project_files=self.project_files(), notes=self.notes)
-        self.file.unlink(missing_ok=True)
+                      license_terms=self.license_terms(), project_files=self.project_files(), notes=self.notes)
+        if self.options.local:  # A later full run still has to recognize this output.
+            self.record = {"done": [], "declined": {}, "written": self.record["written"]}
+            self.save()
+        else:
+            self.file.unlink(missing_ok=True)
         return result
 
 

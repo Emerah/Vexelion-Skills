@@ -72,27 +72,27 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
   `enforced by tests/test_pack.py`
 - Reinstallation preserves edited skills.
   `enforced by tests/test_initialize_workspace.py`
-- **Planned:** scripting preserves existing approval boundaries.
+- Scripting preserves existing approval boundaries.
   Scripts recheck relevant state before applying approved changes.
   `not yet enforced`
-- **Planned:** missing helpers and unexpected script failures
+- Missing helpers and unexpected script failures
   stop the workflow. The agent reports recovery steps without
   manually reproducing the failed procedure.
   `not yet enforced`
-- **Planned:** reruns inspect current state before repeating
+- Reruns inspect current state before repeating
   writes, preserving completed work.
   `not yet enforced`
 
 ## Boundaries
 
-- **Planned:** skill instructions → bundled scripts →
+- Skill instructions → bundled scripts →
   filesystem, Git and GitHub CLI.
   `not yet enforced`
-- **Planned:** each scripted skill ships its own required helpers.
+- Each scripted skill ships its own required helpers.
   Scripts cannot depend on another skill's installed scripts.
   Shared source may be bundled during development.
   `not yet enforced`
-- **Planned:** scripts return control to the agent whenever
+- Scripts return control to the agent whenever
   judgment or user approval is required.
   `not yet enforced`
 - Workspace setup → `/to-github` for publication and sync,
@@ -111,17 +111,18 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
 
 ## Cross-cutting concerns
 
-- **Planned:** each scripted skill exposes its script entry points
+- Each scripted skill exposes its script entry points
   through its own instructions. Bash handles straightforward
   command sequences and Python handles complex processing.
   `not yet enforced`
 - Scripts keep intermediate output local and print one JSON
-  object. `/to-github` sets the format for the planned scripts.
+  object. `/to-github` sets the format for the other scripts.
   `status` is `ok` or `decision` (exit 0), `stop` for a failed
   check (exit 3) or `error` for an unexpected failure (exit 1).
   Bad usage exits 2. `stop` and `error` carry `problem` and `fix`,
   plus `done` and `remaining` after partial progress.
-  A `decision` returns a `state` fingerprint of what was reviewed.
+  A `decision` that offers a change for approval returns a `state`
+  fingerprint of what was reviewed.
   The script applies the choice only while that state still matches.
   Prerequisites are checked first and also reported as `stop`.
   `not yet enforced`

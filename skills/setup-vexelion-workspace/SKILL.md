@@ -84,7 +84,7 @@ JSON
 - Leave out `block` if no `pointers` are missing.
 - If `legacy` lists a file that is a glossary, include `"renames": ["<name>"]`. Say in the question that it will be renamed.
 
-The result has the same step with a `state`. In the same final reply as the approval question, name every target file and show each of the `additions`, each document by path with its contents or a link to its `draft`, and the `labels`. Ask for this configuration as one change. If declined, leave it unapplied and give the closing report. Don't run the helper again.
+The result has the same step with a `state`. In the same final reply as the approval question, name every target file and show each of the `additions`, each document by path with its contents or a link to its `draft`, and the `labels`. Ask for this configuration as one change. If declined, pass `--accept none`. That leaves it unapplied and returns a `stop` with the work already completed.
 
 ### `seed`
 
@@ -94,13 +94,13 @@ The helper has already filled missing and generated documents. These `items` add
 
 When a precondition fails, stop before changing anything and print two lines: `<what is wrong>` / `Fix: <the command or action that fixes it>`.
 
-Take them from `problem` and `fix`. On the first line include any evidence returned, such as every path. If `done` or `remaining` is present, say there what was completed and what is left. End there and leave the repair to the user.
+Take them from `problem` and `fix`. On the first line include any evidence returned, such as every path. If `done`, `remaining` or `unapplied` is present, say there what was completed and what is left. End there and leave the repair to the user.
 
-If the helper or Python is missing, or the output isn't the JSON above, stop the same way and suggest reinstalling the skill or installing Python. Never carry out the helper's steps by hand. To resume, run the helper without `--state` or `--proposal`. It keeps earlier answers, completes approved changes and checks what is already done before repeating a write.
+If the helper or Python is missing, or the output isn't the JSON above, stop the same way and suggest reinstalling the skill or installing Python. Never carry out the helper's steps by hand. To resume, run the helper without `--state` or `--proposal`. It keeps earlier answers until setup finishes, completes approved changes and checks what is already done before repeating a write.
 
 ## Closing report
 
-Take **Done** from `done`, or say that setup was already complete if it is absent. Link the published branch from `url`. List `skipped` items and pass on any `notes` under **Skipped**. For **Next** suggest `/to-architecture`: now, to map the existing code, if `project_files` holds code, or once a spec is accepted for a new project. Never run it here.
+Take **Done** from `done`, or say that setup was already complete if it is absent. Link the published branch from `url`. List `skipped` items and pass on any `notes` under **Skipped**. If a file in `license_terms` isn't a license, say that no license was offered because of it. For **Next** suggest `/to-architecture`: now, to map the existing code, if `project_files` holds code, or once a spec is accepted for a new project. Never run it here.
 
 End with these lines, leaving out any that are empty: **Done**: <what changed, with links> / **Skipped**: <what was left out, and why> / **Next**: `/<skill>`: <one-line reason>.
 
