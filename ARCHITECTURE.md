@@ -6,9 +6,9 @@ Vexelion prepares a Git workspace and installs two skill packs.
 Claude Code and Codex run the same project workflows.
 The [README](README.md) covers requirements, installation and the skills in the Vexelion pack.
 
-**Planned** ([#51](https://github.com/Emerah/Vexelion-Skills/issues/51)).
 Four skills delegate repeatable operations and verification
-to bundled scripts, in priority order:
+to bundled scripts
+([#51](https://github.com/Emerah/Vexelion-Skills/issues/51)):
 
 1. `/to-github`
 2. `/merge-pr`
@@ -28,10 +28,11 @@ See [ADR 0003](docs/adr/0003-script-repeatable-skill-operations.md).
   and agent instructions, and offers an optional `LICENSE`.
   It coordinates publication, configuration, [document seeds](skills/setup-vexelion-workspace/templates/)
   and final sync. Reruns use project files, Git and GitHub to resume incomplete work.
-  The [preparation script](skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)
-  handles initial files, instruction links and license operations.
-  **Planned:** extend scripted preparation to inventory, template
-  comparison, interrupted setup recovery and verification.
+  Its [workspace script](skills/setup-vexelion-workspace/scripts/workspace.py)
+  checks files, edits and GitHub state, compares templates, applies
+  approved changes, resumes interrupted setup and verifies the result.
+  It calls the [preparation script](skills/setup-vexelion-workspace/scripts/prepare-workspace.sh)
+  for initial files, instruction links and license operations.
 
 - **Living documents.**
   [Architecture mapping](skills/to-architecture/SKILL.md)
